@@ -15,19 +15,12 @@ SKU를 기준으로 부품 마스터와 현재 단가를 관리한다. 본사 �
 
 ## 로컬 실행과 Swagger
 
-JDK 25, Docker, Node.js 18 이상을 사용한다. 첫 번째 터미널에서 PostgreSQL과 테스트 토큰 발급기를 실행한다. 앱 기동 시 기본 부품 42종 중 누락된 SKU만 추가한다. [마스터 데이터](src/main/resources/master.sql)
+JDK 25와 PostgreSQL을 사용한다. 로컬 Auth와 같은 `JWT_SECRET`을 실행 환경에 설정한 뒤 앱을 시작한다. 키는 UTF-8 기준 32바이트 이상이어야 한다. 테스트는 전용 키를 사용한다.
 
 ```sh
 docker compose up -d
-node scripts/local-swagger-auth.mjs
+./gradlew test
+./gradlew bootRun
 ```
 
-두 번째 터미널에서 앱을 실행한다.
-
-```sh
-AUTH_JWKS_URI=http://127.0.0.1:18081/internal/auth/jwks ./gradlew bootRun
-```
-
-[로컬 Swagger](http://localhost:8082/swagger-ui/index.html)의 **Authorize**에 첫 번째 터미널의 토큰 문자열을 입력한다. `HQ_STAFF`로 목록을 조회하면 200, `BRANCH_STAFF`로 부품을 등록하면 403이다. 테스트 토큰은 1시간 동안 유효하며, 재발급할 때는 발급기와 앱을 함께 재시작한다.
-
-로컬 DB는 `localhost:15432/item_db`를 사용한다. DB가 실행 중이면 `./gradlew test`로 검증할 수 있다. 실제 Auth에 연결할 때는 `AUTH_JWKS_URI`를 앱에서 접근할 수 있는 Auth 공개키 주소로 설정한다. [서비스 설정](src/main/resources/application.yaml)
+Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8082/swagger-ui/index.html)의 **Authorize**에 입력한다. 서명, 만료 시각, `tokenType=ACCESS`와 사번(`sub`)을 검사한다.

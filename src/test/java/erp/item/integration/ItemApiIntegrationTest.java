@@ -2,14 +2,9 @@ package erp.item.integration;
 
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.RSASSASigner;
-import com.nimbusds.jose.jwk.JWKSet;
-import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
-import com.sun.net.httpserver.HttpServer;
-import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -18,25 +13,25 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@TestPropertySource("classpath:test-auth.properties")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ItemApiIntegrationTest {
     private static final String ITEMS = "/api/v1/items";
-    private static RSAKey key;
-    private static HttpServer jwks;
+    @Value("${JWT_SECRET}")
+    private String secret;
     private final HttpClient client = HttpClient.newHttpClient();
     private final String sku = "TEST-" + UUID.randomUUID();
 
@@ -48,28 +43,6 @@ class ItemApiIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
-
-    @DynamicPropertySource
-    static void configureKeys(DynamicPropertyRegistry properties) throws Exception {
-        key = new RSAKeyGenerator(2048).keyID("local-test").generate();
-        byte[] keys = new JWKSet(key.toPublicJWK()).toString().getBytes(StandardCharsets.UTF_8);
-        jwks = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        jwks.createContext("/internal/auth/jwks", exchange -> {
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, keys.length);
-            try (var body = exchange.getResponseBody()) {
-                body.write(keys);
-            }
-        });
-        jwks.start();
-        properties.add("spring.security.oauth2.resourceserver.jwt.jwk-set-uri",
-                () -> "http://127.0.0.1:" + jwks.getAddress().getPort() + "/internal/auth/jwks");
-    }
-
-    @AfterAll
-    static void stopKeys() {
-        jwks.stop(0);
-    }
 
     @AfterEach
     void removeFixture() {
@@ -151,12 +124,12 @@ class ItemApiIntegrationTest {
                 """.formatted(sku);
     }
 
-    private static String token(String role, int seconds) throws Exception {
+    private String token(String role, int seconds) throws Exception {
         Instant now = Instant.now();
-        var claims = new JWTClaimsSet.Builder().subject("test-user").claim("role", role)
+        var claims = new JWTClaimsSet.Builder().subject("test-user").claim("role", role).claim("tokenType", "ACCESS")
                 .expirationTime(Date.from(now.plusSeconds(seconds))).build();
-        var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims);
-        signed.sign(new RSASSASigner(key));
+        var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS512).build(), claims);
+        signed.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
         return signed.serialize();
     }
 
