@@ -1,35 +1,26 @@
-# ERP Item
+# 현대파츠 ERP · 부품
 
-## 로컬 실행
+SKU를 기준으로 부품 마스터와 현재 단가를 관리한다. 본사 사용자가 부품을 등록하고 가격이나 활성 상태를 변경하면, 지점 사용자는 같은 SKU로 변경된 정보를 조회할 수 있다.
 
-JDK 25와 Docker가 필요합니다. 클론한 저장소에서 커밋 훅을 한 번 설정하세요.
+## API
 
-```sh
-git config --local core.hooksPath .githooks
-```
+| 메서드 | 경로 | 기능 | 권한 |
+| --- | --- | --- | --- |
+| GET | `/api/v1/items` | SKU·이름 검색(`q`), 분류·활성 여부 필터, 목록 페이징 | 로그인 사용자 |
+| GET | `/api/v1/items/{sku}` | 비활성 부품을 포함한 상세 정보와 현재 단가 조회 | 로그인 사용자 |
+| POST | `/api/v1/items` | 부품 등록. 성공 시 201과 상세 경로(`Location`) 반환 | 본사·관리자 |
+| PATCH | `/api/v1/items/{sku}` | 이름·분류·안전재고·단가·활성 여부 부분 수정 | 본사·관리자 |
 
-로컬 DB를 켜고 앱을 실행하세요.
+등록·수정은 JWT의 `role`이 `HQ_STAFF`, `HQ_MANAGER`, `ADMIN`인 경우에 허용한다. 중복 SKU 등록은 409, 존재하지 않는 SKU 조회는 404를 반환한다.
+
+## 로컬 실행과 Swagger
+
+JDK 25와 PostgreSQL을 사용한다. 로컬 Auth와 같은 `JWT_SECRET`을 실행 환경에 설정한 뒤 앱을 시작한다. 키는 UTF-8 기준 32바이트 이상이어야 한다. 테스트는 전용 키를 사용한다.
 
 ```sh
 docker compose up -d
+./gradlew test
 ./gradlew bootRun
 ```
 
-IntelliJ에서는 프로젝트 SDK와 Gradle JVM을 25로 설정하고 `ItemApplication`을 실행합니다. Windows 터미널에서는 `.\gradlew.bat bootRun`을 사용합니다.
-
-- 상태 확인 [Actuator Health](http://localhost:8082/actuator/health)
-- API 문서 [Swagger UI](http://localhost:8082/swagger-ui/index.html)
-- 테스트는 로컬 DB를 실행한 상태에서 `./gradlew test`로 확인합니다.
-
-## 로컬 DB 접속
-
-| 접속 항목 | 값 |
-| --- | --- |
-| 주소 | `localhost:15432` |
-| 데이터베이스 | `item_db` |
-| 사용자 | `item_app` |
-| 로컬 비밀번호 | `item_local` |
-
-`docker compose down`으로 종료해도 데이터는 볼륨에 남습니다.
-
-처음 DB를 만들면 `items` 테이블에 품목 42종이 들어갑니다. 기존 로컬 DB는 앱을 실행하면 누락된 마스터가 추가됩니다.
+Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8082/swagger-ui/index.html)의 **Authorize**에 입력한다. 서명, 만료 시각, `tokenType=ACCESS`와 사번(`sub`)을 검사한다.
