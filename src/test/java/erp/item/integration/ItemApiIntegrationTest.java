@@ -57,7 +57,7 @@ class ItemApiIntegrationTest {
         assertThat(created.statusCode()).isEqualTo(201);
         String detail = created.headers().firstValue("Location").orElseThrow();
         assertThat(detail).isEqualTo(ITEMS + "/" + sku);
-        JsonNode item = mapper.readTree(created.body());
+        JsonNode item = payload(created, true);
         assertThat(item.get("id").asLong()).isPositive();
         assertThat(item.get("active").asBoolean()).isTrue();
         assertThat(json("GET", detail, reader, null, 200)).isEqualTo(item);
@@ -109,9 +109,11 @@ class ItemApiIntegrationTest {
     @Test
     void publishesSwaggerUiAndAllFourOperations() throws Exception {
         assertThat(call("GET", "/swagger-ui/index.html", null, null).statusCode()).isEqualTo(200);
-        JsonNode spec = json("GET", "/v3/api-docs", null, null, 200);
+        JsonNode spec = mapper.readTree(call("GET", "/v3/api-docs", null, null).body());
         JsonNode paths = spec.get("paths");
-        assertThat(paths.get(ITEMS).get("get").get("responses").has("200")).isTrue();
+        JsonNode responses = paths.get(ITEMS).get("get").get("responses");
+        assertResponseSchema(spec, responses.get("200"));
+        assertResponseSchema(spec, responses.get("400"));
         assertThat(paths.get(ITEMS).get("post").get("responses").has("409")).isTrue();
         assertThat(paths.get(ITEMS + "/{sku}").get("get").get("responses").has("404")).isTrue();
         assertThat(paths.get(ITEMS + "/{sku}").get("patch").get("responses").has("403")).isTrue();
@@ -142,7 +144,14 @@ class ItemApiIntegrationTest {
     private JsonNode json(String method, String path, String bearer, String body, int status) throws Exception {
         var response = call(method, path, bearer, body);
         assertThat(response.statusCode()).as("%s %s: %s", method, path, response.body()).isEqualTo(status);
-        return mapper.readTree(response.body());
+        return payload(response, status < 400);
+    }
+
+    private JsonNode payload(HttpResponse<String> response, boolean success) throws Exception {
+        JsonNode result = mapper.readTree(response.body());
+        assertThat(result.required("success").booleanValue()).isEqualTo(success);
+        assertThat(result.required(success ? "error" : "data").isNull()).isTrue();
+        return result.required(success ? "data" : "error");
     }
 
     private HttpResponse<String> call(String method, String path, String bearer, String body) throws Exception {
@@ -155,5 +164,12 @@ class ItemApiIntegrationTest {
         }
         request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
         return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void assertResponseSchema(JsonNode spec, JsonNode response) {
+        JsonNode media = response.required("content").properties().iterator().next().getValue();
+        String ref = media.required("schema").required("$ref").asString();
+        JsonNode properties = spec.at(ref.substring(1)).required("properties");
+        assertThat(properties.has("success") && properties.has("data") && properties.has("error")).isTrue();
     }
 }
