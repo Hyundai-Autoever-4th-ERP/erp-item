@@ -1,8 +1,9 @@
 package erp.item.config;
 
-import erp.item.exception.ApiError;
+import erp.item.dto.response.ApiResult;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.context.annotation.Bean;
@@ -28,6 +29,7 @@ class ItemSecurity {
         return http.csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/items/*").authenticated()
@@ -56,6 +58,6 @@ class ItemSecurity {
             throws IOException {
         res.setStatus(status);
         res.setContentType("application/json;charset=UTF-8");
-        mapper.writeValue(res.getOutputStream(), new ApiError(code, message));
+        mapper.writeValue(res.getOutputStream(), ApiResult.failure(code, message));
     }
 }
