@@ -1,15 +1,22 @@
 package erp.item.service;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import erp.item.domain.Item;
 import erp.item.dto.request.CreateItemRequest;
 import erp.item.dto.request.UpdateItemRequest;
 import erp.item.dto.response.ItemPage;
 import erp.item.exception.ItemError;
 import erp.item.repository.ItemRepository;
+import java.time.Duration;
 import org.springframework.stereotype.Service;
 
 @Service
 public class ItemService {
+    private final Cache<String, Item> detailCache = Caffeine.newBuilder()
+            .maximumSize(4096)
+            .expireAfterWrite(Duration.ofMinutes(1))
+            .build();
     private final ItemRepository itemRepository;
 
     public ItemService(ItemRepository itemRepository) {
@@ -28,7 +35,7 @@ public class ItemService {
     }
 
     public Item get(String sku) {
-        return itemRepository.get(sku);
+        return detailCache.get(sku, itemRepository::get);
     }
 
     public Item create(CreateItemRequest input) {
@@ -39,6 +46,8 @@ public class ItemService {
         if (input.empty()) {
             throw ItemError.invalid();
         }
-        return itemRepository.update(sku, input);
+        Item updated = itemRepository.update(sku, input);
+        detailCache.invalidate(sku);
+        return updated;
     }
 }
