@@ -13,6 +13,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.concurrent.Executors;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -84,6 +85,29 @@ class ItemApiIntegrationTest {
         assertThat(json("GET", detail, reader, null, 200)).isEqualTo(changed);
         assertThat(json("GET", ITEMS + "?q=" + sku + "&active=true", reader, null, 200)
                 .get("content").size()).isZero();
+    }
+
+    @Test
+    void assignsDistinctSkusToConcurrentCreates() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        String body = mapper.writeValueAsString(Map.of("name", sku, "category", "QA",
+                "unit", "EA", "safetyStock", 0, "unitPrice", 10));
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> call("POST", ITEMS, writer, body));
+            var second = executor.submit(() -> call("POST", ITEMS, writer, body));
+            var codes = new java.util.HashSet<String>();
+            for (var response : java.util.List.of(first.get(), second.get())) {
+                assertThat(response.statusCode()).isEqualTo(201);
+                String code = payload(response, true).required("sku").asString();
+                assertThat(codes.add(code)).isTrue();
+                String location = response.headers().firstValue("Location").orElseThrow();
+                assertThat(location).isEqualTo(ITEMS + "/" + code);
+                assertThat(json("GET", location, writer, null, 200).required("name").asString()).isEqualTo(sku);
+            }
+            assertError("POST", ITEMS, writer, createBody().replace(sku, "  "), 400, "INVALID_REQUEST");
+        } finally {
+            jdbc.update("DELETE FROM items WHERE name = ?", sku);
+        }
     }
 
     @Test
