@@ -1,6 +1,10 @@
 spring:
   application:
     name: erp-item
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+      accept-float-as-int: false
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:${POSTGRES_PORT:15432}/item_db}
     username: ${SPRING_DATASOURCE_USERNAME:item_app}

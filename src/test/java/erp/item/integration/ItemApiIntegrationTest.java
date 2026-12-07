@@ -1,0 +1,175 @@
+package erp.item.integration;
+
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@TestPropertySource("classpath:test-auth.properties")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class ItemApiIntegrationTest {
+    private static final String ITEMS = "/api/v1/items";
+    @Value("${JWT_SECRET}")
+    private String secret;
+    private final HttpClient client = HttpClient.newHttpClient();
+    private final String sku = "TEST-" + UUID.randomUUID();
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    private ObjectMapper mapper;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @AfterEach
+    void removeFixture() {
+        jdbc.update("DELETE FROM items WHERE sku = ?", sku);
+    }
+
+    @Test
+    void createSearchChangePriceAndDeactivate() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        String reader = token("BRANCH_STAFF", 300);
+        var created = call("POST", ITEMS, writer, createBody());
+        assertThat(created.statusCode()).isEqualTo(201);
+        String detail = created.headers().firstValue("Location").orElseThrow();
+        assertThat(detail).isEqualTo(ITEMS + "/" + sku);
+        JsonNode item = payload(created, true);
+        assertThat(item.get("id").asLong()).isPositive();
+        assertThat(item.get("active").asBoolean()).isTrue();
+        assertThat(json("GET", detail, reader, null, 200)).isEqualTo(item);
+        assertError("POST", ITEMS, writer, createBody(), 409, "DUPLICATE_SKU");
+
+        JsonNode page = json("GET", ITEMS + "?q=" + sku.toLowerCase() + "&active=true&size=1&category=QA", reader, null, 200);
+        assertThat(page.get("content").get(0)).isEqualTo(item);
+        assertThat(page.get("totalElements").asInt()).isOne();
+        assertThat(page.get("totalPages").asInt()).isOne();
+
+        var changed = json("PATCH", detail, token("HQ_MANAGER", 300),
+                "{\"active\":false,\"unitPrice\":12.75,\"safetyStock\":0}", 200);
+        assertThat(changed.get("active").asBoolean()).isFalse();
+        assertThat(changed.get("unitPrice").asDouble()).isEqualTo(12.75);
+        assertThat(changed.get("name")).isEqualTo(item.get("name"));
+        assertThat(json("GET", detail, reader, null, 200)).isEqualTo(changed);
+        assertThat(json("GET", ITEMS + "?q=" + sku + "&active=true", reader, null, 200)
+                .get("content").size()).isZero();
+    }
+
+    @Test
+    void rejectsMalformedRequestsWithoutChangingTheItem() throws Exception {
+        String admin = token("ADMIN", 300);
+        JsonNode original = json("POST", ITEMS, admin, createBody(), 201);
+        for (String body : new String[]{"{}", "{\"sku\":\"other\"}", "{\"unit\":\"SET\"}", "{\"name\":null}",
+                "{\"category\":\"  \"}", "{\"safetyStock\":1.5}", "{\"unitPrice\":-1}"}) {
+            assertError("PATCH", ITEMS + "/" + sku, admin, body, 400, "INVALID_REQUEST");
+        }
+        assertThat(json("GET", ITEMS + "/" + sku, admin, null, 200)).isEqualTo(original);
+        assertError("POST", ITEMS, admin, "{}", 400, "INVALID_REQUEST");
+        for (String filter : new String[]{"size=0", "size=101", "page=-1", "page=no", "active=yes"}) {
+            assertError("GET", ITEMS + "?" + filter, admin, null, 400, "INVALID_REQUEST");
+        }
+        String missing = ITEMS + "/missing-" + sku;
+        assertError("PATCH", missing, admin, "{\"active\":false}", 404, "ITEM_NOT_FOUND");
+        assertError("GET", missing, admin, null, 404, "ITEM_NOT_FOUND");
+    }
+
+    @Test
+    void enforcesBearerTokenAndWriteRole() throws Exception {
+        for (String bearer : new String[]{null, "invalid", token("ADMIN", -300)}) {
+            assertError("GET", ITEMS, bearer, null, 401, "UNAUTHORIZED");
+        }
+        String reader = token("BRANCH_STAFF", 300);
+        assertError("POST", ITEMS, reader, createBody(), 403, "FORBIDDEN");
+        assertError("PATCH", ITEMS + "/" + sku, reader, "{\"active\":false}", 403, "FORBIDDEN");
+    }
+
+    @Test
+    void publishesSwaggerUiAndAllFourOperations() throws Exception {
+        assertThat(call("GET", "/swagger-ui/index.html", null, null).statusCode()).isEqualTo(200);
+        JsonNode spec = mapper.readTree(call("GET", "/v3/api-docs", null, null).body());
+        JsonNode paths = spec.get("paths");
+        JsonNode responses = paths.get(ITEMS).get("get").get("responses");
+        assertResponseSchema(spec, responses.get("200"));
+        assertResponseSchema(spec, responses.get("400"));
+        assertThat(paths.get(ITEMS).get("post").get("responses").has("409")).isTrue();
+        assertThat(paths.get(ITEMS + "/{sku}").get("get").get("responses").has("404")).isTrue();
+        assertThat(paths.get(ITEMS + "/{sku}").get("patch").get("responses").has("403")).isTrue();
+        assertThat(spec.at("/components/securitySchemes/bearerAuth/scheme").asString()).isEqualTo("bearer");
+    }
+
+    private String createBody() {
+        return """
+                {"sku":"%s","name":"검증 부품","category":"QA","unit":"EA","safetyStock":2,"unitPrice":10}
+                """.formatted(sku);
+    }
+
+    private String token(String role, int seconds) throws Exception {
+        Instant now = Instant.now();
+        var claims = new JWTClaimsSet.Builder().subject("test-user").claim("role", role).claim("tokenType", "ACCESS")
+                .expirationTime(Date.from(now.plusSeconds(seconds))).build();
+        var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS512).build(), claims);
+        signed.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
+        return signed.serialize();
+    }
+
+    private void assertError(String method, String path, String bearer, String body, int status, String code) throws Exception {
+        JsonNode error = json(method, path, bearer, body, status);
+        assertThat(error.get("code").asString()).isEqualTo(code);
+        assertThat(error.get("message").asString()).isNotBlank();
+    }
+
+    private JsonNode json(String method, String path, String bearer, String body, int status) throws Exception {
+        var response = call(method, path, bearer, body);
+        assertThat(response.statusCode()).as("%s %s: %s", method, path, response.body()).isEqualTo(status);
+        return payload(response, status < 400);
+    }
+
+    private JsonNode payload(HttpResponse<String> response, boolean success) throws Exception {
+        JsonNode result = mapper.readTree(response.body());
+        assertThat(result.required("success").booleanValue()).isEqualTo(success);
+        assertThat(result.required(success ? "error" : "data").isNull()).isTrue();
+        return result.required(success ? "data" : "error");
+    }
+
+    private HttpResponse<String> call(String method, String path, String bearer, String body) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
+        if (bearer != null) {
+            request.header("Authorization", "Bearer " + bearer);
+        }
+        if (body != null) {
+            request.header("Content-Type", "application/json");
+        }
+        request.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private void assertResponseSchema(JsonNode spec, JsonNode response) {
+        JsonNode media = response.required("content").properties().iterator().next().getValue();
+        String ref = media.required("schema").required("$ref").asString();
+        JsonNode properties = spec.at(ref.substring(1)).required("properties");
+        assertThat(properties.has("success") && properties.has("data") && properties.has("error")).isTrue();
+    }
+}
