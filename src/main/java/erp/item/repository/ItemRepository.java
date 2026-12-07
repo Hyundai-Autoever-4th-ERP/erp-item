@@ -7,6 +7,8 @@ import erp.item.dto.response.ItemPage;
 import erp.item.exception.ItemError;
 import java.sql.Types;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
@@ -57,12 +59,25 @@ public class ItemRepository {
     }
 
     public Item create(CreateItemRequest input) {
+        if (input.sku() != null) {
+            return insert(input, input.sku()).orElseThrow(ItemError::duplicate);
+        }
+
+        Optional<Item> created;
+        do {
+            String sku = "SKU" + UUID.randomUUID().toString().replace("-", "");
+            created = insert(input, sku);
+        } while (created.isEmpty());
+        return created.get();
+    }
+
+    private Optional<Item> insert(CreateItemRequest input, String sku) {
         return jdbc.sql("""
                 INSERT INTO items (sku, name, category, unit, safety_stock, unit_price, active)
                 VALUES (:sku, :name, :category, :unit, :safetyStock, :unitPrice, :active)
                 ON CONFLICT (sku) DO NOTHING RETURNING
                 """ + COLUMNS)
-                .param("sku", input.sku())
+                .param("sku", sku)
                 .param("name", input.name())
                 .param("category", input.category())
                 .param("unit", input.unit())
@@ -70,8 +85,7 @@ public class ItemRepository {
                 .param("unitPrice", input.unitPrice())
                 .param("active", !Boolean.FALSE.equals(input.active()))
                 .query(Item.class)
-                .optional()
-                .orElseThrow(ItemError::duplicate);
+                .optional();
     }
 
     public Item update(String sku, UpdateItemRequest input) {
