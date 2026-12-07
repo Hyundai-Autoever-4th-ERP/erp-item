@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -79,6 +80,21 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void limitsNameToHundredCharactersOnCreateAndUpdate() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        String limit = "품".repeat(100);
+        String overLimit = limit + "명";
+        assertError("POST", ITEMS, writer, createBody(overLimit), 400, "INVALID_REQUEST");
+        assertThat(json("POST", ITEMS, writer, createBody(limit), 201).get("name").asString()).isEqualTo(limit);
+        String detail = ITEMS + "/" + sku;
+        String updated = "명".repeat(100);
+        json("PATCH", detail, writer, mapper.writeValueAsString(Map.of("name", updated)), 200);
+        assertError("PATCH", detail, writer, mapper.writeValueAsString(Map.of("name", overLimit)),
+                400, "INVALID_REQUEST");
+        assertThat(json("GET", detail, writer, null, 200).get("name").asString()).isEqualTo(updated);
+    }
+
+    @Test
     void rejectsMalformedRequestsWithoutChangingTheItem() throws Exception {
         String admin = token("ADMIN", 300);
         JsonNode original = json("POST", ITEMS, admin, createBody(), 201);
@@ -121,9 +137,13 @@ class ItemApiIntegrationTest {
     }
 
     private String createBody() {
+        return createBody("검증 부품");
+    }
+
+    private String createBody(String name) {
         return """
-                {"sku":"%s","name":"검증 부품","category":"QA","unit":"EA","safetyStock":2,"unitPrice":10}
-                """.formatted(sku);
+                {"sku":"%s","name":"%s","category":"QA","unit":"EA","safetyStock":2,"unitPrice":10}
+                """.formatted(sku, name);
     }
 
     private String token(String role, int seconds) throws Exception {
