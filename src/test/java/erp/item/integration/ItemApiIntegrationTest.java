@@ -5,6 +5,7 @@ import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.MACSigner;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
+import erp.item.repository.ItemRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -22,10 +23,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 @TestPropertySource("classpath:test-auth.properties")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -44,6 +48,9 @@ class ItemApiIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @MockitoSpyBean
+    private ItemRepository repository;
 
     @AfterEach
     void removeFixture() {
@@ -92,6 +99,22 @@ class ItemApiIntegrationTest {
         assertError("PATCH", detail, writer, mapper.writeValueAsString(Map.of("name", overLimit)),
                 400, "INVALID_REQUEST");
         assertThat(json("GET", detail, writer, null, 200).get("name").asString()).isEqualTo(updated);
+    }
+
+    @Test
+    void cachesSuccessfulDetailsUntilTheItemChanges() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        String detail = ITEMS + "/" + sku;
+        assertError("GET", detail, writer, null, 404, "ITEM_NOT_FOUND");
+        json("POST", ITEMS, writer, createBody(), 201);
+        JsonNode first = json("GET", detail, writer, null, 200);
+        assertThat(json("GET", detail, writer, null, 200)).isEqualTo(first);
+        verify(repository, times(2)).get(sku); // 미등록 조회 1회 + 등록 후 최초 조회 1회
+
+        JsonNode updated = json("PATCH", detail, writer, "{\"unitPrice\":23,\"active\":false}", 200);
+        assertThat(json("GET", detail, writer, null, 200)).isEqualTo(updated);
+        assertThat(json("GET", detail, writer, null, 200)).isEqualTo(updated);
+        verify(repository, times(3)).get(sku);
     }
 
     @Test
