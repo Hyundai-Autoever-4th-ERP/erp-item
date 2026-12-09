@@ -15,15 +15,15 @@ SKU를 기준으로 부품 마스터와 현재 단가를 관리한다. 본사 �
 
 ## 로컬 실행과 Swagger
 
-JDK 25와 PostgreSQL을 사용한다. 서비스는 요청의 Bearer 토큰을 Gateway에 전달하고, 검증된 사용자와 역할로 업무 권한을 판단한다. 로컬 Gateway의 기본 검증 주소는 `http://127.0.0.1:8080/internal/access-identity`이며 컨테이너에서는 `GATEWAY_IDENTITY_URL`로 내부 주소를 설정한다. 서비스 자체에는 JWT 서명 키가 필요하지 않다.
+JDK 25와 PostgreSQL을 사용한다. Gateway가 액세스 토큰의 서명을 검증하고, 서비스는 전달받은 토큰의 사번과 역할로 업무 권한을 확인한다. 서비스에는 JWT 서명 키가 필요하지 않다. 업무 요청은 Gateway를 통해 보낸다. 서비스는 TCP 연결 상대가 `GATEWAY_PEER`(기본 Docker 서비스명 `gateway`)인지 검사한다. 로컬에서 Gateway와 서비스를 같은 호스트에서 실행할 때만 이 값을 `127.0.0.1`로 설정한다. 이때 같은 호스트의 프로세스를 신뢰한다.
 
 ```sh
 docker compose up -d
 ./gradlew test
-./gradlew bootRun
+GATEWAY_PEER=127.0.0.1 ./gradlew bootRun
 ```
 
-Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8082/swagger-ui/index.html)의 **Authorize**에 입력한다. 서명, 만료 시각, `tokenType=ACCESS`와 사번(`sub`)을 검사한다.
+Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8080/swagger-ui/index.html)의 **Authorize**에 입력한다. Gateway가 서명·만료를 검증한다. 도메인 서비스는 전달된 사번과 역할을 사용한다.
 
 ## API 응답 형식
 

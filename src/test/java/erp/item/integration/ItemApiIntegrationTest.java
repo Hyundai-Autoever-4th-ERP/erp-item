@@ -1,10 +1,7 @@
 package erp.item.integration;
 
 import erp.item.repository.ItemRepository;
-import erp.item.config.GatewayStub;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.junit.jupiter.api.AfterAll;
+import erp.item.config.TestAccessTokens;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -28,20 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ItemApiIntegrationTest {
     private static final String ITEMS = "/api/v1/items";
-    private static final GatewayStub gateway = new GatewayStub();
-
-    @DynamicPropertySource
-    static void gatewayUrl(DynamicPropertyRegistry properties) {
-        properties.add("GATEWAY_IDENTITY_URL", gateway::url);
-    }
-
-    @AfterAll
-    static void stopGateway() {
-        gateway.close();
-    }
     private final HttpClient client = HttpClient.newHttpClient();
     private final String sku = "TEST-" + UUID.randomUUID();
 
@@ -208,7 +194,6 @@ class ItemApiIntegrationTest {
         for (String bearer : new String[]{null, "invalid", token("ADMIN", -300)}) {
             assertError("GET", ITEMS, bearer, null, 401, "UNAUTHORIZED");
         }
-        assertError("GET", ITEMS, "unavailable", null, 500, "INTERNAL_SERVER_ERROR");
         String reader = token("BRANCH_STAFF", 300);
         assertError("POST", ITEMS, reader, createBody(), 403, "FORBIDDEN");
         assertError("PATCH", ITEMS + "/" + sku, reader, "{\"active\":false}", 403, "FORBIDDEN");
@@ -366,7 +351,7 @@ class ItemApiIntegrationTest {
     }
 
     private String token(String role, int seconds) {
-        return seconds < 0 ? "expired" : gateway.issue("test-user", role);
+        return TestAccessTokens.issue("test-user", role, seconds);
     }
 
     private void assertError(String method, String path, String bearer, String body, int status, String code) throws Exception {
