@@ -15,15 +15,17 @@ SKU를 기준으로 부품 마스터와 현재 단가를 관리한다. 본사 �
 
 ## 로컬 실행과 Swagger
 
-JDK 25와 PostgreSQL을 사용한다. 로컬 Auth와 같은 `JWT_SECRET`을 실행 환경에 설정한 뒤 앱을 시작한다. 키는 UTF-8 기준 32바이트 이상이어야 한다. 테스트는 전용 키를 사용한다.
+JDK 25와 PostgreSQL을 사용한다. 외부 요청은 Gateway에서 액세스 토큰 검증을 거친다. 서비스는 Gateway 또는 구성된 내부 서비스의 TCP 연결을 신뢰하고 원본 ACCESS 토큰의 사번과 역할로 업무 권한을 판단한다. 서비스 자체에는 JWT 서명 키가 필요하지 않다.
+
+`GATEWAY_PEER`의 기본값은 `gateway`이고, 직접 호출을 허용하는 `TRUSTED_SERVICE_PEERS`의 기본값은 `erp-sales,erp-procurement,erp-inventory`이다. 빈 목록이면 Gateway만 허용한다. 허용된 호출 서비스는 이미 인증된 요청의 토큰만 전달해야 한다. 로컬에서 Gateway와 서비스를 같은 호스트에서 실행할 때만 Gateway 주소를 `127.0.0.1`로 설정한다.
 
 ```sh
 docker compose up -d
 ./gradlew test
-./gradlew bootRun
+GATEWAY_PEER=127.0.0.1 ./gradlew bootRun
 ```
 
-Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8082/swagger-ui/index.html)의 **Authorize**에 입력한다. 서명, 만료 시각, `tokenType=ACCESS`와 사번(`sub`)을 검사한다.
+Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 Swagger](http://localhost:8080/swagger-ui/index.html)의 **Authorize**에 입력한다. Gateway가 서명·만료를 검증한다. 도메인 서비스는 전달된 사번과 역할을 사용한다.
 
 ## API 응답 형식
 
@@ -64,6 +66,8 @@ Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 S
 기존 DB에서 Spring SQL 자동 초기화를 끈 환경은 새 버전 실행 전에 부품 DB 소유자 권한으로 `src/main/resources/master.sql`을 한 번 적용한다. 같은 스크립트를 여러 번 실행해도 기존 부품과 변경 이력은 유지된다.
 
 ## SKU 일괄 조회
+
+Sales 등 허용된 서비스는 원래 사용자의 Bearer 토큰을 전달해 `http://erp-item:8082/api/v1/items?skus=A,B`를 직접 호출할 수 있다.
 
 `GET /api/v1/items?skus=ENG-OIL-5W30-1L,ENG-OIL-5W30-4L`은 요청한 SKU와 대소문자까지 일치하는 부품을 한 번에 조회합니다. 결과는 기존 목록과 같은 `data.content`에 SKU 오름차순으로 담깁니다. 미등록 SKU는 생략하고 중복 SKU는 한 번만 반환합니다.
 

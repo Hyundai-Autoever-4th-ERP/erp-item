@@ -1,18 +1,11 @@
 package erp.item.integration;
 
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.MACSigner;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import erp.item.repository.ItemRepository;
+import erp.item.config.TestAccessTokens;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -21,9 +14,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -34,12 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@TestPropertySource("classpath:test-auth.properties")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ItemApiIntegrationTest {
     private static final String ITEMS = "/api/v1/items";
-    @Value("${JWT_SECRET}")
-    private String secret;
     private final HttpClient client = HttpClient.newHttpClient();
     private final String sku = "TEST-" + UUID.randomUUID();
 
@@ -362,13 +350,8 @@ class ItemApiIntegrationTest {
                 """.formatted(sku, name);
     }
 
-    private String token(String role, int seconds) throws Exception {
-        Instant now = Instant.now();
-        var claims = new JWTClaimsSet.Builder().subject("test-user").claim("role", role).claim("tokenType", "ACCESS")
-                .expirationTime(Date.from(now.plusSeconds(seconds))).build();
-        var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS512).build(), claims);
-        signed.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
-        return signed.serialize();
+    private String token(String role, int seconds) {
+        return TestAccessTokens.issue("test-user", role, seconds);
     }
 
     private void assertError(String method, String path, String bearer, String body, int status, String code) throws Exception {
