@@ -21,8 +21,9 @@ class ItemController implements ItemApi {
     }
 
     @Override
-    public ApiResult<ItemPage> list(String q, String category, boolean includeDescendants, String active, int page, int size) {
-        return ApiResult.success(itemService.list(q, category, includeDescendants, active, page, size));
+    public ApiResult<ItemPage> list(String q, String category, boolean includeDescendants, String active,
+            int page, Integer size, String skus) {
+        return ApiResult.success(itemService.list(q, category, includeDescendants, active, page, size, skus));
     }
 
     @Override
