@@ -25,7 +25,8 @@ public class ItemService {
         this.itemRepository = itemRepository;
     }
 
-    public ItemPage list(String q, String category, String active, int page, Integer requestedSize, String skus) {
+    public ItemPage list(String q, String category, boolean includeDescendants, String active,
+            int page, Integer requestedSize, String skus) {
         int defaultSize = skus == null ? 20 : 100;
         int size = requestedSize == null ? defaultSize : requestedSize;
         if (page < 0 || size < 1 || size > 100) {
@@ -35,7 +36,7 @@ public class ItemService {
             throw ItemError.invalid();
         }
         Boolean activeFilter = active == null ? null : Boolean.valueOf(active);
-        return itemRepository.list(q, category, activeFilter, page, size, parseSkus(skus));
+        return itemRepository.list(q, category, includeDescendants, activeFilter, page, size, parseSkus(skus));
     }
 
     private List<String> parseSkus(String skus) {
