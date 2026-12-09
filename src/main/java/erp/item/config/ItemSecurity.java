@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 class ItemSecurity {
     @Bean
-    SecurityFilterChain itemChain(HttpSecurity http, ObjectMapper mapper, GatewayBearerClaims gatewayClaims) throws Exception {
+    SecurityFilterChain itemChain(HttpSecurity http, ObjectMapper mapper, TrustedBearerClaims trustedClaims) throws Exception {
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Bearer");
             write(mapper, res, 401, "UNAUTHORIZED", "유효한 액세스 토큰이 필요합니다.");
@@ -45,7 +45,7 @@ class ItemSecurity {
                         .accessDeniedHandler((req, res, ex) -> write(mapper, res, 403, "FORBIDDEN", "부품 쓰기 권한이 없습니다.")))
                 .oauth2ResourceServer(resource -> resource
                         .authenticationEntryPoint(unauthorized)
-                        .authenticationManagerResolver(gatewayClaims))
+                        .authenticationManagerResolver(trustedClaims))
                 .build();
     }
 
