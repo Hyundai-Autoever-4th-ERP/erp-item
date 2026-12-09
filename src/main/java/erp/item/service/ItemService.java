@@ -23,7 +23,7 @@ public class ItemService {
         this.itemRepository = itemRepository;
     }
 
-    public ItemPage list(String q, String category, String active, int page, int size) {
+    public ItemPage list(String q, String category, boolean includeDescendants, String active, int page, int size) {
         if (page < 0 || size < 1 || size > 100) {
             throw ItemError.invalid();
         }
@@ -31,7 +31,7 @@ public class ItemService {
             throw ItemError.invalid();
         }
         Boolean activeFilter = active == null ? null : Boolean.valueOf(active);
-        return itemRepository.list(q, category, activeFilter, page, size);
+        return itemRepository.list(q, category, includeDescendants, activeFilter, page, size);
     }
 
     public Item get(String sku) {

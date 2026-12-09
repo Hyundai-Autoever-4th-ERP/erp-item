@@ -42,3 +42,23 @@ Auth의 `POST /api/auth/login` 응답에서 `accessToken`을 복사해 [로컬 S
 ## SKU 상세 조회 캐시
 
 단일 개발 인스턴스에서 SKU 상세 조회 결과를 Caffeine에 최대 4,096건, 1분간 보관한다. 같은 SKU를 반복 조회하면 최초 한 번만 DB를 읽는다. 등록 전 404는 저장하지 않고, 수정이 성공하면 해당 SKU를 비워 다음 조회에 변경된 단가·활성 상태를 반영한다. 목록과 검색은 DB에서 조회한다. 인스턴스를 여러 대 운영하면 다른 인스턴스의 캐시는 만료까지 이전 값일 수 있어 공유 캐시 또는 인스턴스 간 무효화가 필요하다.
+
+## 부품 기준정보
+
+아래 경로는 모두 `/api/v1/items`로 시작한다. 조회와 수량 환산은 로그인 사용자가 이용하며, 등록과 변경은 부품 등록과 같은 본사·관리자 권한을 사용한다.
+
+| 메서드 | 추가 경로 | 요청과 결과 |
+| --- | --- | --- |
+| GET / PUT | `/catalog/categories` | GET은 분류마다 `path`, `parentPath`, `name`을 반환한다. PUT에 `{"path":"엔진/오일/합성유"}`를 보내면 상위 분류도 트리에 표시된다. |
+| GET / POST | `/catalog/manufacturers` | 제조사 목록 조회 또는 `{"name":"제조사명"}` 등록. 등록 시 ID를 반환한다. |
+| GET / POST | `/catalog/vehicle-models` | 차종 목록 조회 또는 `{"name":"차종명"}` 등록. 필요한 경우 세대·연식까지 이름에 넣어 구별한다. |
+| GET / PUT | `/{sku}/catalog-details` | GET으로 제조사·호환 차종·기준 단위·환산 계수를 확인한다. PUT은 `{"manufacturerId":1,"vehicleModelIds":[2,3]}`처럼 제조사와 차종 전체를 교체한다. 제조사 해제는 null, 차종 전체 해제는 빈 배열을 보낸다. |
+| PUT | `/{sku}/unit-conversions` | `{"unit":"BOX","baseQuantity":20}`은 해당 SKU의 1박스가 기준 단위 20개임을 뜻한다. 같은 단위를 다시 보내면 계수를 변경한다. |
+| GET | `/{sku}/unit-conversions?from=BOX&to=EA&quantity=2` | 위 설정에서 `convertedQuantity`는 40이다. 역방향·등록 단위 간 환산도 지원한다. 결과는 소수점 8자리에서 표시하고 9번째 자리에서 반올림한다. |
+| GET | `/{sku}/price-history?page=0&size=20` | 최신 변경부터 `oldPrice`, `newPrice`, `changedAt`을 반환한다. 가격이 실제로 변경될 때만 기록한다. 최대 페이지 크기는 100이다. |
+
+기존 부품의 `category` 값과 직접 등록한 분류를 합쳐 트리를 구성한다. 부품 등록·수정 시 `category`에 전체 경로를 넣어 분류를 지정한다. 목록에서 `category=엔진`은 정확히 일치하는 부품을, `category=엔진&includeDescendants=true`는 엔진/오일 등 하위 분류까지 조회한다.
+
+단위 환산 기준은 SKU마다 따로 등록한다. kg↔L처럼 밀도가 필요한 경우도 해당 부품의 실제 환산 계수가 있어야 한다. 가격 이력은 이 기능 적용 이후의 단가 변경부터 쌓인다.
+
+기존 DB에서 Spring SQL 자동 초기화를 끈 환경은 새 버전 실행 전에 부품 DB 소유자 권한으로 `src/main/resources/master.sql`을 한 번 적용한다. 같은 스크립트를 여러 번 실행해도 기존 부품과 변경 이력은 유지된다.
