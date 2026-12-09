@@ -88,6 +88,36 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void looksUpExactSkusWithExistingFiltersAndPaging() throws Exception {
+        String reader = token("BRANCH_STAFF", 300);
+        String first = "ENG-OIL-5W30-1L";
+        String second = "ENG-OIL-5W30-4L";
+        String query = ITEMS + "?skus=" + second + ",%20" + first + "," + second + ",ENG-OIL,missing";
+        JsonNode result = json("GET", query, reader, null, 200);
+        assertThat(result.get("totalElements").asInt()).isEqualTo(2);
+        assertThat(result.at("/content/0/sku").asString()).isEqualTo(first);
+        assertThat(result.at("/content/1/sku").asString()).isEqualTo(second);
+        JsonNode next = json("GET", query + "&size=1&page=1&active=true&q=5W30", reader, null, 200);
+        assertThat(next.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(next.at("/content/0/sku").asString()).isEqualTo(second);
+        assertThat(json("GET", query + "&active=false", reader, null, 200).get("content").size()).isZero();
+        assertThat(json("GET", ITEMS + "?skus=eng-oil-5w30-1l", reader, null, 200).get("content").size()).isZero();
+        for (String invalid : new String[]{"", "a,,b", "a,", "%20", "a,".repeat(100) + "b"}) {
+            assertError("GET", ITEMS + "?skus=" + invalid, reader, null, 400, "INVALID_REQUEST");
+        }
+    }
+
+    @Test
+    void returnsMoreThanTwentyRequestedSkusByDefault() throws Exception {
+        String reader = token("HQ_STAFF", 300);
+        var codes = jdbc.queryForList("SELECT sku FROM items ORDER BY sku LIMIT 21", String.class);
+        assertThat(codes).hasSize(21);
+        JsonNode page = json("GET", ITEMS + "?skus=" + String.join(",", codes), reader, null, 200);
+        assertThat(page.get("content").size()).isEqualTo(21);
+        assertThat(json("GET", ITEMS, reader, null, 200).get("size").asInt()).isEqualTo(20);
+    }
+
+    @Test
     void assignsDistinctSkusToConcurrentCreates() throws Exception {
         String writer = token("HQ_STAFF", 300);
         String body = mapper.writeValueAsString(Map.of("name", sku, "category", "QA",

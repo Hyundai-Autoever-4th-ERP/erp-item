@@ -30,12 +30,13 @@ public class ItemRepository {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ItemPage list(String q, String category, Boolean active, int page, int size) {
-        long count = applyFilters("SELECT count(*) " + FILTER, q, category, active)
+    public ItemPage list(String q, String category, Boolean active, int page, int size, List<String> skus) {
+        String filter = skus.isEmpty() ? FILTER : FILTER + " AND sku IN (:skus)";
+        long count = applyFilters("SELECT count(*) " + filter, q, category, active, skus)
                 .query(Long.class)
                 .single();
-        String sql = "SELECT " + COLUMNS + " " + FILTER + " ORDER BY sku LIMIT :size OFFSET :offset";
-        List<Item> items = applyFilters(sql, q, category, active)
+        String sql = "SELECT " + COLUMNS + " " + filter + " ORDER BY sku LIMIT :size OFFSET :offset";
+        List<Item> items = applyFilters(sql, q, category, active, skus)
                 .param("size", size)
                 .param("offset", (long) page * size)
                 .query(Item.class)
@@ -43,11 +44,12 @@ public class ItemRepository {
         return new ItemPage(items, page, size, count, Math.ceilDiv(count, size));
     }
 
-    private JdbcClient.StatementSpec applyFilters(String sql, String q, String category, Boolean active) {
-        return jdbc.sql(sql)
+    private JdbcClient.StatementSpec applyFilters(String sql, String q, String category, Boolean active, List<String> skus) {
+        var statement = jdbc.sql(sql)
                 .param("q", q)
                 .param("category", category, Types.VARCHAR)
                 .param("active", active, Types.BOOLEAN);
+        return skus.isEmpty() ? statement : statement.param("skus", skus);
     }
 
     public Item get(String sku) {

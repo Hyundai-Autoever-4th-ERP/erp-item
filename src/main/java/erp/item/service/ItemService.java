@@ -9,6 +9,8 @@ import erp.item.dto.response.ItemPage;
 import erp.item.exception.ItemError;
 import erp.item.repository.ItemRepository;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -23,7 +25,9 @@ public class ItemService {
         this.itemRepository = itemRepository;
     }
 
-    public ItemPage list(String q, String category, String active, int page, int size) {
+    public ItemPage list(String q, String category, String active, int page, Integer requestedSize, String skus) {
+        int defaultSize = skus == null ? 20 : 100;
+        int size = requestedSize == null ? defaultSize : requestedSize;
         if (page < 0 || size < 1 || size > 100) {
             throw ItemError.invalid();
         }
@@ -31,7 +35,18 @@ public class ItemService {
             throw ItemError.invalid();
         }
         Boolean activeFilter = active == null ? null : Boolean.valueOf(active);
-        return itemRepository.list(q, category, activeFilter, page, size);
+        return itemRepository.list(q, category, activeFilter, page, size, parseSkus(skus));
+    }
+
+    private List<String> parseSkus(String skus) {
+        if (skus == null) {
+            return List.of();
+        }
+        String[] codes = skus.split(",", -1);
+        if (codes.length > 100 || Arrays.stream(codes).anyMatch(String::isBlank)) {
+            throw ItemError.invalid();
+        }
+        return Arrays.stream(codes).map(String::strip).distinct().toList();
     }
 
     public Item get(String sku) {

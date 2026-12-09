@@ -39,7 +39,10 @@ public interface ItemApi {
             @Parameter(description = "활성 여부. 생략 시 전체", schema = @Schema(type = "boolean"))
             @RequestParam(required = false) String active,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size
+            @Parameter(description = "페이지 크기(1~100). 기본 20, skus 지정 시 기본 100")
+            @RequestParam(required = false) Integer size,
+            @Parameter(description = "쉼표로 구분한 SKU 최대 100개. 대소문자까지 일치하는 부품만 반환하며 중복·미등록 코드는 생략합니다.")
+            @RequestParam(required = false) String skus
     );
 
     @GetMapping("/{sku}")
