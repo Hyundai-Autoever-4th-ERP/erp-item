@@ -35,7 +35,9 @@ public interface ItemApi {
             content = @Content(schema = @Schema(implementation = ApiResult.class)))
     ApiResult<ItemPage> list(
             @Parameter(description = "SKU·이름 부분 검색") @RequestParam(defaultValue = "") String q,
-            @Parameter(description = "분류명 정확히 일치") @RequestParam(required = false) String category,
+            @Parameter(description = "분류 경로") @RequestParam(required = false) String category,
+            @Parameter(description = "true이면 선택한 분류의 하위 부품도 포함")
+            @RequestParam(defaultValue = "false") boolean includeDescendants,
             @Parameter(description = "활성 여부. 생략 시 전체", schema = @Schema(type = "boolean"))
             @RequestParam(required = false) String active,
             @RequestParam(defaultValue = "0") int page,

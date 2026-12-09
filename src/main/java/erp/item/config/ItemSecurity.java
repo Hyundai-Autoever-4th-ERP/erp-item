@@ -32,9 +32,16 @@ class ItemSecurity {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/items/*").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/items").hasAnyRole("ADMIN", "HQ_MANAGER", "HQ_STAFF")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/items/*",
+                                "/api/v1/items/catalog/categories", "/api/v1/items/catalog/manufacturers",
+                                "/api/v1/items/catalog/vehicle-models", "/api/v1/items/*/catalog-details",
+                                "/api/v1/items/*/unit-conversions", "/api/v1/items/*/price-history").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/items", "/api/v1/items/catalog/manufacturers",
+                                "/api/v1/items/catalog/vehicle-models").hasAnyRole("ADMIN", "HQ_MANAGER", "HQ_STAFF")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/items/*").hasAnyRole("ADMIN", "HQ_MANAGER", "HQ_STAFF")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/items/catalog/categories",
+                                "/api/v1/items/*/catalog-details", "/api/v1/items/*/unit-conversions")
+                                .hasAnyRole("ADMIN", "HQ_MANAGER", "HQ_STAFF")
                         .anyRequest().denyAll())
                 .exceptionHandling(e -> e.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((req, res, ex) -> write(mapper, res, 403, "FORBIDDEN", "부품 쓰기 권한이 없습니다.")))
