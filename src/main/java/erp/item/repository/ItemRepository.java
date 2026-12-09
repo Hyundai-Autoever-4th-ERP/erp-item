@@ -5,6 +5,7 @@ import erp.item.dto.request.CreateItemRequest;
 import erp.item.dto.request.UpdateItemRequest;
 import erp.item.dto.response.ItemPage;
 import erp.item.exception.ItemError;
+import java.math.BigDecimal;
 import java.sql.Types;
 import java.util.List;
 import java.util.Optional;
@@ -19,7 +20,8 @@ public class ItemRepository {
     private static final String COLUMNS = "id, sku, name, category, unit, safety_stock, unit_price, active";
     private static final String FILTER = """
             FROM items WHERE (strpos(lower(sku), lower(:q)) > 0 OR strpos(lower(name), lower(:q)) > 0)
-              AND (CAST(:category AS text) IS NULL OR category = :category)
+              AND (CAST(:category AS text) IS NULL OR category = :category
+                  OR (:includeDescendants AND starts_with(category, :category || '/')))
               AND (CAST(:active AS boolean) IS NULL OR active = :active)
             """;
 
@@ -30,12 +32,14 @@ public class ItemRepository {
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ItemPage list(String q, String category, Boolean active, int page, int size) {
-        long count = applyFilters("SELECT count(*) " + FILTER, q, category, active)
+    public ItemPage list(String q, String category, boolean includeDescendants, Boolean active,
+            int page, int size, List<String> skus) {
+        String filter = skus.isEmpty() ? FILTER : FILTER + " AND sku IN (:skus)";
+        long count = applyFilters("SELECT count(*) " + filter, q, category, includeDescendants, active, skus)
                 .query(Long.class)
                 .single();
-        String sql = "SELECT " + COLUMNS + " " + FILTER + " ORDER BY sku LIMIT :size OFFSET :offset";
-        List<Item> items = applyFilters(sql, q, category, active)
+        String sql = "SELECT " + COLUMNS + " " + filter + " ORDER BY sku LIMIT :size OFFSET :offset";
+        List<Item> items = applyFilters(sql, q, category, includeDescendants, active, skus)
                 .param("size", size)
                 .param("offset", (long) page * size)
                 .query(Item.class)
@@ -43,11 +47,14 @@ public class ItemRepository {
         return new ItemPage(items, page, size, count, Math.ceilDiv(count, size));
     }
 
-    private JdbcClient.StatementSpec applyFilters(String sql, String q, String category, Boolean active) {
-        return jdbc.sql(sql)
+    private JdbcClient.StatementSpec applyFilters(String sql, String q, String category, boolean includeDescendants,
+            Boolean active, List<String> skus) {
+        var statement = jdbc.sql(sql)
                 .param("q", q)
                 .param("category", category, Types.VARCHAR)
+                .param("includeDescendants", includeDescendants)
                 .param("active", active, Types.BOOLEAN);
+        return skus.isEmpty() ? statement : statement.param("skus", skus);
     }
 
     public Item get(String sku) {
@@ -88,8 +95,14 @@ public class ItemRepository {
                 .optional();
     }
 
+    @Transactional
     public Item update(String sku, UpdateItemRequest input) {
-        return jdbc.sql("""
+        BigDecimal previousPrice = null;
+        if (input.unitPrice != null) {
+            previousPrice = jdbc.sql("SELECT unit_price FROM items WHERE sku = ? FOR UPDATE")
+                    .param(sku).query(BigDecimal.class).optional().orElseThrow(ItemError::missing);
+        }
+        Item updated = jdbc.sql("""
                 UPDATE items SET name = coalesce(:name, name), category = coalesce(:category, category),
                     unit_price = coalesce(:unitPrice, unit_price), safety_stock = coalesce(:safetyStock, safety_stock),
                     active = coalesce(:active, active)
@@ -104,5 +117,10 @@ public class ItemRepository {
                 .query(Item.class)
                 .optional()
                 .orElseThrow(ItemError::missing);
+        if (previousPrice != null && previousPrice.compareTo(updated.unitPrice()) != 0) {
+            jdbc.sql("INSERT INTO item_price_history (item_id, old_price, new_price) VALUES (?, ?, ?)")
+                    .params(updated.id(), previousPrice, updated.unitPrice()).update();
+        }
+        return updated;
     }
 }

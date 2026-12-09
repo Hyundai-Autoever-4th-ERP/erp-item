@@ -1,27 +1,20 @@
 package erp.item.integration;
 
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.MACSigner;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import erp.item.repository.ItemRepository;
+import erp.item.config.TestAccessTokens;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.Date;
+import java.util.HashMap;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -32,12 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@TestPropertySource("classpath:test-auth.properties")
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ItemApiIntegrationTest {
     private static final String ITEMS = "/api/v1/items";
-    @Value("${JWT_SECRET}")
-    private String secret;
     private final HttpClient client = HttpClient.newHttpClient();
     private final String sku = "TEST-" + UUID.randomUUID();
 
@@ -55,7 +45,10 @@ class ItemApiIntegrationTest {
 
     @AfterEach
     void removeFixture() {
-        jdbc.update("DELETE FROM items WHERE sku = ?", sku);
+        jdbc.update("DELETE FROM items WHERE sku IN (?, ?)", sku, sku + "-2");
+        jdbc.update("DELETE FROM item_categories WHERE path = ?", sku + "/오일/합성유");
+        jdbc.update("DELETE FROM item_manufacturers WHERE name = ?", sku);
+        jdbc.update("DELETE FROM item_vehicle_models WHERE name IN (?, ?)", sku, sku + "-2");
     }
 
     @Test
@@ -88,6 +81,43 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void looksUpExactSkusWithExistingFiltersAndPaging() throws Exception {
+        String reader = token("BRANCH_STAFF", 300);
+        String first = "ENG-OIL-5W30-1L";
+        String second = "ENG-OIL-5W30-4L";
+        String query = ITEMS + "?skus=" + second + ",%20" + first + "," + second + ",ENG-OIL,missing";
+        JsonNode result = json("GET", query, reader, null, 200);
+        assertThat(result.get("totalElements").asInt()).isEqualTo(2);
+        assertThat(result.at("/content/0/sku").asString()).isEqualTo(first);
+        assertThat(result.at("/content/1/sku").asString()).isEqualTo(second);
+        String parentCategory = "&category=" + java.net.URLEncoder.encode("엔진", java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(json("GET", query + parentCategory, reader, null, 200).get("totalElements").asInt()).isZero();
+        JsonNode descendants = json("GET", query + parentCategory + "&includeDescendants=true&size=1",
+                reader, null, 200);
+        assertThat(descendants.get("totalElements").asInt()).isEqualTo(2);
+        assertThat(descendants.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(descendants.at("/content/0/sku").asString()).isEqualTo(first);
+        JsonNode next = json("GET", query + "&size=1&page=1&active=true&q=5W30", reader, null, 200);
+        assertThat(next.get("totalPages").asInt()).isEqualTo(2);
+        assertThat(next.at("/content/0/sku").asString()).isEqualTo(second);
+        assertThat(json("GET", query + "&active=false", reader, null, 200).get("content").size()).isZero();
+        assertThat(json("GET", ITEMS + "?skus=eng-oil-5w30-1l", reader, null, 200).get("content").size()).isZero();
+        for (String invalid : new String[]{"", "a,,b", "a,", "%20", "a,".repeat(100) + "b"}) {
+            assertError("GET", ITEMS + "?skus=" + invalid, reader, null, 400, "INVALID_REQUEST");
+        }
+    }
+
+    @Test
+    void returnsMoreThanTwentyRequestedSkusByDefault() throws Exception {
+        String reader = token("HQ_STAFF", 300);
+        var codes = jdbc.queryForList("SELECT sku FROM items ORDER BY sku LIMIT 21", String.class);
+        assertThat(codes).hasSize(21);
+        JsonNode page = json("GET", ITEMS + "?skus=" + String.join(",", codes), reader, null, 200);
+        assertThat(page.get("content").size()).isEqualTo(21);
+        assertThat(json("GET", ITEMS, reader, null, 200).get("size").asInt()).isEqualTo(20);
+    }
+
+    @Test
     void assignsDistinctSkusToConcurrentCreates() throws Exception {
         String writer = token("HQ_STAFF", 300);
         String body = mapper.writeValueAsString(Map.of("name", sku, "category", "QA",
@@ -96,7 +126,7 @@ class ItemApiIntegrationTest {
             var first = executor.submit(() -> call("POST", ITEMS, writer, body));
             var second = executor.submit(() -> call("POST", ITEMS, writer, body));
             var codes = new java.util.HashSet<String>();
-            for (var response : java.util.List.of(first.get(), second.get())) {
+            for (var response : List.of(first.get(), second.get())) {
                 assertThat(response.statusCode()).isEqualTo(201);
                 String code = payload(response, true).required("sku").asString();
                 assertThat(codes.add(code)).isTrue();
@@ -183,6 +213,133 @@ class ItemApiIntegrationTest {
         assertThat(spec.at("/components/securitySchemes/bearerAuth/scheme").asString()).isEqualTo("bearer");
     }
 
+    @Test
+    void buildsCategoryTreeFromRegisteredPathsAndExistingItems() throws Exception {
+        String writer = token("HQ_MANAGER", 300);
+        String path = ITEMS + "/catalog/categories";
+        String leaf = sku + "/오일/합성유";
+        var body = mapper.writeValueAsString(Map.of("path", leaf));
+        json("PUT", path, writer, body, 200);
+        json("PUT", path, writer, body, 200);
+        json("POST", ITEMS, writer, createBody().replace("\"QA\"", "\"" + sku + "/필터\""), 201);
+        var parentFilter = ITEMS + "?category=" + sku;
+        assertThat(json("GET", parentFilter, writer, null, 200).get("totalElements").asInt()).isZero();
+        assertThat(json("GET", parentFilter + "&includeDescendants=true", writer, null, 200)
+                .get("totalElements").asInt()).isOne();
+        var tree = json("GET", path, token("BRANCH_STAFF", 300), null, 200);
+        var parents = new HashMap<String, String>();
+        for (JsonNode node : tree) {
+            String parent = node.get("parentPath").isNull() ? null : node.get("parentPath").asString();
+            String key = node.get("path").asString();
+            assertThat(parents).doesNotContainKey(key);
+            parents.put(key, parent);
+        }
+        assertThat(parents).containsEntry(sku, null).containsEntry(sku + "/필터", sku)
+                .containsEntry(sku + "/오일", sku).containsEntry(leaf, sku + "/오일");
+        assertError("PUT", path, writer, "{\"path\":\"A//B\"}", 400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void priceHistoryOrdersConcurrentChangesAndSkipsUnchangedPrices() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        String item = ITEMS + "/" + sku;
+        String history = item + "/price-history";
+        json("POST", ITEMS, writer, createBody(), 201);
+        json("PATCH", item, writer, "{\"unitPrice\":10.00}", 200);
+        json("PATCH", item, writer, "{\"active\":false}", 200);
+        assertThat(json("GET", history, writer, null, 200).size()).isZero();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> call("PATCH", item, writer, "{\"unitPrice\":25}"));
+            var second = pool.submit(() -> call("PATCH", item, writer, "{\"unitPrice\":30}"));
+            assertThat(first.get().statusCode()).isEqualTo(200);
+            assertThat(second.get().statusCode()).isEqualTo(200);
+        }
+        var rows = json("GET", history, writer, null, 200);
+        assertThat(rows.size()).isEqualTo(2);
+        assertThat(rows.get(1).get("oldPrice").asInt()).isEqualTo(10);
+        assertThat(rows.get(1).get("newPrice")).isEqualTo(rows.get(0).get("oldPrice"));
+        assertThat(rows.get(0).get("changedAt").asString()).isNotBlank();
+        assertThat(json("GET", item, writer, null, 200).get("unitPrice")).isEqualTo(rows.get(0).get("newPrice"));
+        assertThat(json("GET", history + "?page=1&size=1", writer, null, 200).get(0)).isEqualTo(rows.get(1));
+        assertError("GET", history + "?size=0", writer, null, 400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void replacesManufacturerAndManyToManyModelsAtomically() throws Exception {
+        String writer = token("ADMIN", 300);
+        String reader = token("BRANCH_STAFF", 300);
+        String details = ITEMS + "/" + sku + "/catalog-details";
+        String other = sku + "-2";
+        json("POST", ITEMS, writer, createBody(), 201);
+        json("POST", ITEMS, writer, createBody().replace(sku, other), 201);
+        long maker = registerEntry("manufacturers", sku, writer);
+        long sedan = registerEntry("vehicle-models", sku, writer);
+        long suv = registerEntry("vehicle-models", other, writer);
+        assertError("POST", ITEMS + "/catalog/manufacturers", writer, mapper.writeValueAsString(Map.of("name", sku)),
+                409, "DUPLICATE_CATALOG_NAME");
+        var body = mapper.writeValueAsString(Map.of("manufacturerId", maker, "vehicleModelIds", List.of(sedan, suv)));
+        JsonNode detail = json("PUT", details, writer, body, 200);
+        assertThat(detail.get("manufacturer").get("id").asLong()).isEqualTo(maker);
+        assertThat(detail.get("vehicleModels").size()).isEqualTo(2);
+        var second = json("PUT", ITEMS + "/" + other + "/catalog-details", writer,
+                "{\"vehicleModelIds\":[" + sedan + "]}", 200);
+        assertThat(second.get("vehicleModels").get(0).get("id").asLong()).isEqualTo(sedan);
+        assertError("PUT", details, writer, "{\"vehicleModelIds\":[9223372036854775807]}", 404, "CATALOG_ENTRY_NOT_FOUND");
+        assertError("PUT", details, writer, "{\"manufacturerId\":9223372036854775807,\"vehicleModelIds\":[]}", 404, "CATALOG_ENTRY_NOT_FOUND");
+        assertThat(json("GET", details, reader, null, 200)).isEqualTo(detail);
+        assertThat(json("PUT", details, writer, body, 200)).isEqualTo(detail);
+        var cleared = json("PUT", details, writer, "{\"manufacturerId\":null,\"vehicleModelIds\":[]}", 200);
+        assertThat(cleared.get("vehicleModels").size()).isZero();
+        assertThat(cleared.get("manufacturer").isNull()).isTrue();
+    }
+
+    private long registerEntry(String type, String name, String writer) throws Exception {
+        var path = ITEMS + "/catalog/" + type;
+        var entry = json("POST", path, writer, mapper.writeValueAsString(Map.of("name", name)), 201);
+        assertThat(json("GET", path, writer, null, 200)).anyMatch(entry::equals);
+        return entry.get("id").asLong();
+    }
+
+    @Test
+    void convertsBetweenSkuSpecificUnitsWithOneRoundingStep() throws Exception {
+        String writer = token("HQ_MANAGER", 300);
+        String path = ITEMS + "/" + sku + "/unit-conversions";
+        json("POST", ITEMS, writer, createBody(), 201);
+        json("POST", ITEMS, writer, createBody().replace(sku, sku + "-2"), 201);
+        json("PUT", path, writer, "{\"unit\":\"BOX\",\"baseQuantity\":20}", 200);
+        json("PUT", path, writer, "{\"unit\":\"PACK\",\"baseQuantity\":3}", 200);
+        assertThat(json("GET", path + "?from=BOX&to=EA&quantity=2", writer, null, 200)
+                .get("convertedQuantity").asInt()).isEqualTo(40);
+        assertThat(json("GET", path + "?from=EA&to=BOX&quantity=1", writer, null, 200)
+                .get("convertedQuantity").asDouble()).isEqualTo(0.05);
+        assertThat(json("GET", path + "?from=BOX&to=PACK&quantity=1", writer, null, 200)
+                .get("convertedQuantity").asDouble()).isEqualTo(6.66666667);
+        json("PUT", path, writer, "{\"unit\":\"BOX\",\"baseQuantity\":12}", 200);
+        assertThat(json("GET", path + "?from=BOX&to=EA&quantity=2", writer, null, 200)
+                .get("convertedQuantity").asInt()).isEqualTo(24);
+        assertError("GET", path.replace(sku, sku + "-2") + "?from=BOX&to=EA&quantity=2", writer, null, 400, "UNKNOWN_UNIT");
+        assertError("PUT", path, writer, "{\"unit\":\"EA\",\"baseQuantity\":2}", 400, "INVALID_REQUEST");
+        assertError("PUT", path, writer, "{\"unit\":\"BOX\",\"baseQuantity\":0}", 400, "INVALID_REQUEST");
+        assertError("GET", path + "?from=EA&to=EA&quantity=-1", writer, null, 400, "INVALID_REQUEST");
+        assertError("GET", path + "?from=EA&to=EA", writer, null, 400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void enforcesCatalogWritePermissionsAndDocumentsEndpoints() throws Exception {
+        String reader = token("BRANCH_MANAGER", 300);
+        assertError("GET", ITEMS + "/catalog/categories", null, null, 401, "UNAUTHORIZED");
+        assertError("POST", ITEMS + "/catalog/manufacturers", reader, "{}", 403, "FORBIDDEN");
+        assertError("POST", ITEMS + "/catalog/vehicle-models", reader, "{}", 403, "FORBIDDEN");
+        for (String suffix : new String[]{"/catalog/categories", "/" + sku + "/catalog-details", "/" + sku + "/unit-conversions"}) {
+            assertError("PUT", ITEMS + suffix, reader, "{}", 403, "FORBIDDEN");
+        }
+        assertError("GET", ITEMS + "/" + sku + "/catalog-details", reader, null, 404, "ITEM_NOT_FOUND");
+        var paths = mapper.readTree(call("GET", "/v3/api-docs", null, null).body()).get("paths");
+        assertThat(paths.get(ITEMS + "/{sku}/unit-conversions").has("get")).isTrue();
+        assertThat(paths.get(ITEMS + "/{sku}/unit-conversions").has("put")).isTrue();
+        assertThat(paths.get(ITEMS + "/{sku}/price-history").has("get")).isTrue();
+    }
+
     private String createBody() {
         return createBody("검증 부품");
     }
@@ -193,13 +350,8 @@ class ItemApiIntegrationTest {
                 """.formatted(sku, name);
     }
 
-    private String token(String role, int seconds) throws Exception {
-        Instant now = Instant.now();
-        var claims = new JWTClaimsSet.Builder().subject("test-user").claim("role", role).claim("tokenType", "ACCESS")
-                .expirationTime(Date.from(now.plusSeconds(seconds))).build();
-        var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS512).build(), claims);
-        signed.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
-        return signed.serialize();
+    private String token(String role, int seconds) {
+        return TestAccessTokens.issue("test-user", role, seconds);
     }
 
     private void assertError(String method, String path, String bearer, String body, int status, String code) throws Exception {
