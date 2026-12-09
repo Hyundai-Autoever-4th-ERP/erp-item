@@ -11,8 +11,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.introspection.OpaqueTokenIntrospector;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import tools.jackson.databind.ObjectMapper;
@@ -21,7 +20,7 @@ import tools.jackson.databind.ObjectMapper;
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 class ItemSecurity {
     @Bean
-    SecurityFilterChain itemChain(HttpSecurity http, ObjectMapper mapper) throws Exception {
+    SecurityFilterChain itemChain(HttpSecurity http, ObjectMapper mapper, OpaqueTokenIntrospector gatewayIdentity) throws Exception {
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Bearer");
             write(mapper, res, 401, "UNAUTHORIZED", "유효한 액세스 토큰이 필요합니다.");
@@ -40,18 +39,8 @@ class ItemSecurity {
                         .accessDeniedHandler((req, res, ex) -> write(mapper, res, 403, "FORBIDDEN", "부품 쓰기 권한이 없습니다.")))
                 .oauth2ResourceServer(resource -> resource
                         .authenticationEntryPoint(unauthorized)
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(roleConverter())))
+                        .opaqueToken(opaque -> opaque.introspector(gatewayIdentity)))
                 .build();
-    }
-
-    private JwtAuthenticationConverter roleConverter() {
-        JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
-        roles.setAuthoritiesClaimName("role");
-        roles.setAuthorityPrefix("ROLE_");
-
-        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(roles);
-        return converter;
     }
 
     private static void write(ObjectMapper mapper, HttpServletResponse res, int status, String code, String message)

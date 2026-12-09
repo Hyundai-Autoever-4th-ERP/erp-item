@@ -1,27 +1,21 @@
 package erp.item.integration;
 
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.JWSHeader;
-import com.nimbusds.jose.crypto.MACSigner;
-import com.nimbusds.jwt.JWTClaimsSet;
-import com.nimbusds.jwt.SignedJWT;
 import erp.item.repository.ItemRepository;
+import erp.item.config.GatewayStub;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.junit.jupiter.api.AfterAll;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.time.Instant;
-import java.util.Date;
 import java.util.concurrent.Executors;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -32,12 +26,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-@TestPropertySource("classpath:test-auth.properties")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ItemApiIntegrationTest {
     private static final String ITEMS = "/api/v1/items";
-    @Value("${JWT_SECRET}")
-    private String secret;
+    private static final GatewayStub gateway = new GatewayStub();
+
+    @DynamicPropertySource
+    static void gatewayUrl(DynamicPropertyRegistry properties) {
+        properties.add("GATEWAY_IDENTITY_URL", gateway::url);
+    }
+
+    @AfterAll
+    static void stopGateway() {
+        gateway.close();
+    }
     private final HttpClient client = HttpClient.newHttpClient();
     private final String sku = "TEST-" + UUID.randomUUID();
 
@@ -164,6 +166,7 @@ class ItemApiIntegrationTest {
         for (String bearer : new String[]{null, "invalid", token("ADMIN", -300)}) {
             assertError("GET", ITEMS, bearer, null, 401, "UNAUTHORIZED");
         }
+        assertError("GET", ITEMS, "unavailable", null, 500, "INTERNAL_SERVER_ERROR");
         String reader = token("BRANCH_STAFF", 300);
         assertError("POST", ITEMS, reader, createBody(), 403, "FORBIDDEN");
         assertError("PATCH", ITEMS + "/" + sku, reader, "{\"active\":false}", 403, "FORBIDDEN");
@@ -193,13 +196,8 @@ class ItemApiIntegrationTest {
                 """.formatted(sku, name);
     }
 
-    private String token(String role, int seconds) throws Exception {
-        Instant now = Instant.now();
-        var claims = new JWTClaimsSet.Builder().subject("test-user").claim("role", role).claim("tokenType", "ACCESS")
-                .expirationTime(Date.from(now.plusSeconds(seconds))).build();
-        var signed = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.HS512).build(), claims);
-        signed.sign(new MACSigner(secret.getBytes(StandardCharsets.UTF_8)));
-        return signed.serialize();
+    private String token(String role, int seconds) {
+        return seconds < 0 ? "expired" : gateway.issue("test-user", role);
     }
 
     private void assertError(String method, String path, String bearer, String body, int status, String code) throws Exception {
