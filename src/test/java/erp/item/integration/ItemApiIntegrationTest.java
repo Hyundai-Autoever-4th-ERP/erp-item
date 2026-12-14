@@ -141,6 +141,12 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void rejectsCommaInExplicitSku() throws Exception {
+        assertError("POST", ITEMS, token("HQ_STAFF", 300), createBody().replace(sku, sku + ",A"),
+                400, "INVALID_REQUEST");
+    }
+
+    @Test
     void limitsNameToHundredCharactersOnCreateAndUpdate() throws Exception {
         String writer = token("HQ_STAFF", 300);
         String limit = "품".repeat(100);

@@ -9,8 +9,8 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 public record CreateItemRequest(
-        @Schema(description = "생략하면 서버가 고유 SKU를 생성합니다.")
-        @Pattern(regexp = "(?s).*\\S.*") String sku,
+        @Schema(description = "쉼표(,)를 포함할 수 없습니다. 생략하면 서버가 고유 SKU를 생성합니다.")
+        @Pattern(regexp = "[^,]*[^,\\s][^,]*") String sku,
         @NotBlank @Size(max = 100) String name,
         @NotBlank String category,
         @NotBlank String unit,
