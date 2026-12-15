@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.security.Principal;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -66,7 +67,8 @@ public interface ItemApi {
     ResponseEntity<ApiResult<Item>> create(@Valid @RequestBody CreateItemRequest input);
 
     @PatchMapping("/{sku}")
-    @Operation(summary = "부품 정보 수정·비활성화", description = "ADMIN, HQ_MANAGER, HQ_STAFF. active=false로 거래 이력을 보존합니다.")
+    @Operation(summary = "부품 정보 수정·비활성화",
+            description = "ADMIN, HQ_MANAGER, HQ_STAFF. 단가가 바뀌면 로그인한 사번과 선택 입력한 사유를 기록합니다. active=false로 거래 이력을 보존합니다.")
     @ApiResponse(responseCode = "200", description = "수정된 부품", useReturnTypeSchema = true)
     @ApiResponse(responseCode = "400", description = "INVALID_REQUEST",
             content = @Content(schema = @Schema(implementation = ApiResult.class)))
@@ -74,5 +76,6 @@ public interface ItemApi {
             content = @Content(schema = @Schema(implementation = ApiResult.class)))
     @ApiResponse(responseCode = "404", description = "ITEM_NOT_FOUND",
             content = @Content(schema = @Schema(implementation = ApiResult.class)))
-    ApiResult<Item> update(@PathVariable String sku, @Valid @RequestBody UpdateItemRequest input);
+    ApiResult<Item> update(@PathVariable String sku, @Valid @RequestBody UpdateItemRequest input,
+                           @Parameter(hidden = true) Principal actor);
 }

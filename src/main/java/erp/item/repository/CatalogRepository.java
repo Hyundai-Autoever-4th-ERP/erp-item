@@ -104,10 +104,13 @@ public class CatalogRepository {
                 """).params(itemId, unit, quantity).update();
     }
 
-    public List<PriceChange> priceHistory(long itemId, int page, int size) {
+    public List<PriceChange> priceHistory(long itemId, int page, int size, boolean includeAudit) {
         return jdbc.sql("""
-                SELECT id, old_price, new_price, changed_at FROM item_price_history
+                SELECT id, old_price, new_price, changed_at,
+                       CASE WHEN ? THEN changed_by END AS changed_by,
+                       CASE WHEN ? THEN reason END AS reason
+                FROM item_price_history
                 WHERE item_id = ? ORDER BY id DESC LIMIT ? OFFSET ?
-                """).params(itemId, size, (long) page * size).query(PriceChange.class).list();
+                """).params(includeAudit, includeAudit, itemId, size, (long) page * size).query(PriceChange.class).list();
     }
 }

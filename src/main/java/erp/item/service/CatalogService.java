@@ -116,10 +116,10 @@ public class CatalogService {
                 .map(UnitFactor::baseQuantity).orElseThrow(ItemError::unknownUnit);
     }
 
-    public List<PriceChange> priceHistory(String sku, int page, int size) {
+    public List<PriceChange> priceHistory(String sku, int page, int size, boolean includeAudit) {
         if (page < 0 || size < 1 || size > 100) {
             throw ItemError.invalid();
         }
-        return catalogRepository.priceHistory(catalogRepository.findItem(sku, false).id(), page, size);
+        return catalogRepository.priceHistory(catalogRepository.findItem(sku, false).id(), page, size, includeAudit);
     }
 }

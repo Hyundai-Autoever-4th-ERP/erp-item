@@ -9,8 +9,10 @@ import erp.item.dto.response.CatalogData.NamedEntry;
 import erp.item.dto.response.CatalogData.PriceChange;
 import erp.item.dto.response.CatalogData.UnitFactor;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -76,7 +78,8 @@ public interface ItemCatalogApi {
             @NotBlank @RequestParam String to, @PositiveOrZero @Digits(integer = 16, fraction = 8) @RequestParam BigDecimal quantity);
 
     @GetMapping("/{sku}/price-history")
-    @Operation(summary = "단가 변경 이력 최신순 조회")
+    @Operation(summary = "단가 변경 이력 최신순 조회",
+            description = "변경자 사번과 사유는 본사 담당자·본사 관리자·관리자에게만 표시합니다. 기록되지 않은 필드는 생략합니다.")
     ApiResult<List<PriceChange>> priceHistory(@PathVariable String sku, @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size);
+            @RequestParam(defaultValue = "20") int size, @Parameter(hidden = true) HttpServletRequest request);
 }
