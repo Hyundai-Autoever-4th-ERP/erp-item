@@ -308,11 +308,41 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void documentsPriceHistoryPagingAndResponses() throws Exception {
+        JsonNode spec = mapper.readTree(call("GET", "/v3/api-docs", null, null).body());
+        JsonNode operation = spec.get("paths").get(ITEMS + "/{sku}/price-history").get("get");
+        var parameters = new HashMap<String, JsonNode>();
+        for (JsonNode parameter : operation.required("parameters")) {
+            parameters.put(parameter.required("name").asString(), parameter.required("schema"));
+        }
+        assertThat(parameters).containsOnlyKeys("sku", "page", "size");
+        assertThat(parameters.get("page").required("type").asString()).isEqualTo("integer");
+        assertThat(parameters.get("page").required("minimum").asInt()).isZero();
+        assertThat(parameters.get("page").required("default").asInt()).isZero();
+        assertThat(parameters.get("size").required("type").asString()).isEqualTo("integer");
+        assertThat(parameters.get("size").required("minimum").asInt()).isOne();
+        assertThat(parameters.get("size").required("maximum").asInt()).isEqualTo(100);
+        assertThat(parameters.get("size").required("default").asInt()).isEqualTo(20);
+        JsonNode responses = operation.required("responses");
+        for (String status : List.of("200", "400", "401", "404")) {
+            assertResponseSchema(spec, responses.required(status));
+        }
+        assertThat(responses.at("/200/description").asString()).contains("빈 배열");
+        assertThat(operation.required("description").asString())
+                .contains("changedBy", "reason", "HQ_STAFF", "HQ_MANAGER", "ADMIN");
+    }
+
+    @Test
     void recordsPriceChangesFromThePrincipalAndOnlyShowsAuditFieldsToEditors() throws Exception {
         String writer = TestAccessTokens.issue("HQ017", "HQ_STAFF", 300);
         String item = ITEMS + "/" + sku;
         String history = item + "/price-history";
+        assertError("GET", history, writer, null, 404, "ITEM_NOT_FOUND");
         long id = json("POST", ITEMS, writer, createBody(), 201).get("id").asLong();
+        for (String query : List.of("page=-1", "size=0", "size=101", "page=abc")) {
+            assertError("GET", history + "?" + query, writer, null, 400, "INVALID_REQUEST");
+        }
+        assertThat(json("GET", history + "?page=0&size=100", writer, null, 200)).isEqualTo(mapper.createArrayNode());
         jdbc.update("INSERT INTO item_price_history (item_id, old_price, new_price) VALUES (?, 5, 10)", id);
         for (String body : List.of(
                 "{\"unitPrice\":14,\"changedBy\":\"OTHER\"}",
