@@ -13,6 +13,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
@@ -21,11 +24,23 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ItemRepository {
     private static final String COLUMNS = "id, sku, name, category, unit, safety_stock, unit_price, active";
+    private static final Pattern TRIGRAM = Pattern.compile("[\\p{L}\\p{N}]{3}");
 
     private final JdbcClient jdbc;
+    private volatile boolean indexedSearch;
 
     ItemRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    void checkSearchIndexes() {
+        // 선택 설치한 두 인덱스가 모두 유효할 때만 부분 검색에서 LIKE를 쓴다.
+        indexedSearch = jdbc.sql("""
+                SELECT count(*) = 2 FROM pg_index
+                WHERE indrelid = to_regclass('items') AND indisvalid
+                  AND indexrelid IN (to_regclass('items_sku_trgm_idx'), to_regclass('items_name_trgm_idx'))
+                """).query(Boolean.class).single();
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -33,10 +48,13 @@ public class ItemRepository {
             int page, int size, List<String> skus) {
         List<String> conditions = new ArrayList<>();
         Map<String, Object> parameters = new HashMap<>();
-        if (!q.isEmpty()) {
+        if (indexedSearch && TRIGRAM.matcher(q).find()) {
             conditions.add("(lower(sku) LIKE lower(:q) ESCAPE '!' OR lower(name) LIKE lower(:q) ESCAPE '!')");
             // 검색어의 %, _, !도 사용자가 입력한 문자 그대로 비교한다.
             parameters.put("q", "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
+        } else if (!q.isEmpty()) {
+            conditions.add("(strpos(lower(sku), lower(:q)) > 0 OR strpos(lower(name), lower(:q)) > 0)");
+            parameters.put("q", q);
         }
         if (category != null) {
             conditions.add(includeDescendants

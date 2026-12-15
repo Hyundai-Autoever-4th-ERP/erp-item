@@ -111,10 +111,10 @@ class ItemApiIntegrationTest {
     @Test
     void searchesLiteralWildcardsAndKeepsTotalsBeyondTheLastPage() throws Exception {
         String writer = token("HQ_STAFF", 300);
-        json("POST", ITEMS, writer, createBody("오일! 50%_A"), 201);
-        json("POST", ITEMS, writer, createBody("오일! 5000BA").replace(sku, sku + "-2"), 201);
+        json("POST", ITEMS, writer, createBody("오일필터! 50%_A"), 201);
+        json("POST", ITEMS, writer, createBody("오일필터! 5000BA").replace(sku, sku + "-2"), 201);
         String query = ITEMS + "?skus=" + sku + "," + sku + "-2";
-        String search = java.net.URLEncoder.encode("! 50%_a", java.nio.charset.StandardCharsets.UTF_8);
+        String search = java.net.URLEncoder.encode("오일필터! 50%_a", java.nio.charset.StandardCharsets.UTF_8);
         JsonNode result = json("GET", query + "&q=" + search, writer, null, 200);
         assertThat(result.get("totalElements").asInt()).isOne();
         assertThat(result.at("/content/0/sku").asString()).isEqualTo(sku);

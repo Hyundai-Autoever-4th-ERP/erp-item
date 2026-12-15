@@ -1,4 +1,4 @@
--- 기본 psql 호출은 현재 쿼리, -v baseline=1은 4454cb7의 검색 조건을 비교한다.
+-- 기본 psql 호출은 인덱스 적용 후, -v baseline=1은 기존 검색 조건을 비교한다.
 \if :{?baseline}
 \set filter ' (strpos(lower(sku), lower(''bench-07777'')) > 0 OR strpos(lower(name), lower(''bench-07777'')) > 0)'
 \else

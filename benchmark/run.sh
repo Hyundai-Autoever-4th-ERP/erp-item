@@ -48,7 +48,7 @@ echo '1. 기존 4454cb7'
 query -v baseline=1 < "$tmp/after/benchmark/explain.sql"
 measure before
 echo '2. 현재 HEAD, 검색 인덱스 적용 전'
-query < "$tmp/after/benchmark/explain.sql"
+query -v baseline=1 < "$tmp/after/benchmark/explain.sql"
 measure after
 echo '3. 현재 HEAD, 검색 인덱스 적용 후'
 query < "$tmp/after/db/search-indexes.sql"
