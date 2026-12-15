@@ -10,6 +10,7 @@ import erp.item.dto.response.CatalogData.NamedEntry;
 import erp.item.dto.response.CatalogData.PriceChange;
 import erp.item.dto.response.CatalogData.UnitFactor;
 import erp.item.service.CatalogService;
+import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.util.List;
 import org.springframework.web.bind.annotation.RestController;
@@ -73,7 +74,9 @@ class ItemCatalogController implements ItemCatalogApi {
     }
 
     @Override
-    public ApiResult<List<PriceChange>> priceHistory(String sku, int page, int size) {
-        return ApiResult.success(catalogService.priceHistory(sku, page, size));
+    public ApiResult<List<PriceChange>> priceHistory(String sku, int page, int size, HttpServletRequest request) {
+        boolean includeAudit = request.isUserInRole("ADMIN") || request.isUserInRole("HQ_MANAGER")
+                || request.isUserInRole("HQ_STAFF");
+        return ApiResult.success(catalogService.priceHistory(sku, page, size, includeAudit));
     }
 }

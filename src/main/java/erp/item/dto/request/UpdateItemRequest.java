@@ -27,6 +27,11 @@ public class UpdateItemRequest {
     @PositiveOrZero
     public BigDecimal unitPrice;
 
+    @Schema(description = "단가 변경 사유. unitPrice와 함께 선택 입력합니다.")
+    @JsonSetter(nulls = Nulls.FAIL)
+    @Size(max = 200)
+    public String priceChangeReason;
+
     @JsonSetter(nulls = Nulls.FAIL)
     public Boolean active;
 

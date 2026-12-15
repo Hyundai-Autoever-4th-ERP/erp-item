@@ -96,7 +96,7 @@ public class ItemRepository {
     }
 
     @Transactional
-    public Item update(String sku, UpdateItemRequest input) {
+    public Item update(String sku, UpdateItemRequest input, String employeeNumber) {
         BigDecimal previousPrice = null;
         if (input.unitPrice != null) {
             previousPrice = jdbc.sql("SELECT unit_price FROM items WHERE sku = ? FOR UPDATE")
@@ -118,8 +118,12 @@ public class ItemRepository {
                 .optional()
                 .orElseThrow(ItemError::missing);
         if (previousPrice != null && previousPrice.compareTo(updated.unitPrice()) != 0) {
-            jdbc.sql("INSERT INTO item_price_history (item_id, old_price, new_price) VALUES (?, ?, ?)")
-                    .params(updated.id(), previousPrice, updated.unitPrice()).update();
+            jdbc.sql("""
+                    INSERT INTO item_price_history (item_id, old_price, new_price, changed_by, reason)
+                    VALUES (?, ?, ?, ?, ?)
+                    """)
+                    .params(updated.id(), previousPrice, updated.unitPrice(), employeeNumber, input.priceChangeReason)
+                    .update();
         }
         return updated;
     }

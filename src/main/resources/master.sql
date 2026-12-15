@@ -51,6 +51,9 @@ CREATE TABLE IF NOT EXISTS item_price_history (
     new_price NUMERIC NOT NULL,
     changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE item_price_history
+    ADD COLUMN IF NOT EXISTS changed_by TEXT,
+    ADD COLUMN IF NOT EXISTS reason VARCHAR(200);
 CREATE INDEX IF NOT EXISTS item_price_history_item_id_idx ON item_price_history (item_id, id DESC);
 
 WITH seed (sku, name, category, unit, safety_stock, unit_price, active) AS (

@@ -54,10 +54,13 @@ public class ItemService {
         return itemRepository.create(input);
     }
 
-    public Item update(String sku, UpdateItemRequest input) {
+    public Item update(String sku, UpdateItemRequest input, String employeeNumber) {
         if (input.empty()) {
             throw ItemError.invalid();
         }
-        return itemRepository.update(sku, input);
+        if (input.priceChangeReason != null && (input.unitPrice == null || input.priceChangeReason.isBlank())) {
+            throw ItemError.invalid();
+        }
+        return itemRepository.update(sku, input, employeeNumber);
     }
 }

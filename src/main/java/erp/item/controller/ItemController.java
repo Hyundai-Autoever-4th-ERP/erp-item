@@ -8,6 +8,7 @@ import erp.item.dto.response.ApiResult;
 import erp.item.dto.response.ItemPage;
 import erp.item.service.ItemService;
 import java.net.URI;
+import java.security.Principal;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -42,7 +43,7 @@ class ItemController implements ItemApi {
     }
 
     @Override
-    public ApiResult<Item> update(String sku, UpdateItemRequest input) {
-        return ApiResult.success(itemService.update(sku, input));
+    public ApiResult<Item> update(String sku, UpdateItemRequest input, Principal actor) {
+        return ApiResult.success(itemService.update(sku, input, actor.getName()));
     }
 }
