@@ -10,6 +10,9 @@ import erp.item.dto.response.CatalogData.PriceChange;
 import erp.item.dto.response.CatalogData.UnitFactor;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -79,7 +82,23 @@ public interface ItemCatalogApi {
 
     @GetMapping("/{sku}/price-history")
     @Operation(summary = "단가 변경 이력 최신순 조회",
-            description = "변경자 사번과 사유는 본사 담당자·본사 관리자·관리자에게만 표시합니다. 기록되지 않은 필드는 생략합니다.")
-    ApiResult<List<PriceChange>> priceHistory(@PathVariable String sku, @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size, @Parameter(hidden = true) HttpServletRequest request);
+            description = "로그인한 모든 직원이 변경 전후 단가와 변경 시각을 조회할 수 있습니다. "
+                    + "변경자 사번(changedBy)과 사유(reason)는 HQ_STAFF, HQ_MANAGER, ADMIN에게만 표시하며 기록이 없으면 생략합니다.")
+    @ApiResponse(responseCode = "200", description = "단가 변경 이력. 해당 페이지에 이력이 없으면 data는 빈 배열입니다.",
+            useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "400", description = "INVALID_REQUEST · page 또는 size의 형식이나 범위가 잘못됨",
+            content = @Content(schema = @Schema(implementation = ApiResult.class)))
+    @ApiResponse(responseCode = "401", description = "UNAUTHORIZED · 유효한 액세스 토큰 없음",
+            content = @Content(schema = @Schema(implementation = ApiResult.class)))
+    @ApiResponse(responseCode = "404", description = "ITEM_NOT_FOUND · 등록되지 않은 품번",
+            content = @Content(schema = @Schema(implementation = ApiResult.class)))
+    ApiResult<List<PriceChange>> priceHistory(
+            @Parameter(description = "부품 품번") @PathVariable String sku,
+            @Parameter(description = "페이지 번호(0부터 시작)",
+                    schema = @Schema(type = "integer", format = "int32", minimum = "0", defaultValue = "0"))
+            @RequestParam(defaultValue = "0") int page,
+            @Parameter(description = "페이지당 이력 수(1~100)",
+                    schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "100", defaultValue = "20"))
+            @RequestParam(defaultValue = "20") int size,
+            @Parameter(hidden = true) HttpServletRequest request);
 }
