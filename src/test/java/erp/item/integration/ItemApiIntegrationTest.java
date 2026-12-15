@@ -109,6 +109,22 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void searchesLiteralWildcardsAndKeepsTotalsBeyondTheLastPage() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        json("POST", ITEMS, writer, createBody("오일! 50%_A"), 201);
+        json("POST", ITEMS, writer, createBody("오일! 5000BA").replace(sku, sku + "-2"), 201);
+        String query = ITEMS + "?skus=" + sku + "," + sku + "-2";
+        String search = java.net.URLEncoder.encode("! 50%_a", java.nio.charset.StandardCharsets.UTF_8);
+        JsonNode result = json("GET", query + "&q=" + search, writer, null, 200);
+        assertThat(result.get("totalElements").asInt()).isOne();
+        assertThat(result.at("/content/0/sku").asString()).isEqualTo(sku);
+        JsonNode empty = json("GET", query + "&page=2&size=1", writer, null, 200);
+        assertThat(empty.get("content").size()).isZero();
+        assertThat(empty.get("totalElements").asInt()).isEqualTo(2);
+        assertThat(empty.get("totalPages").asInt()).isEqualTo(2);
+    }
+
+    @Test
     void returnsMoreThanTwentyRequestedSkusByDefault() throws Exception {
         String reader = token("HQ_STAFF", 300);
         var codes = jdbc.queryForList("SELECT sku FROM items ORDER BY sku LIMIT 21", String.class);

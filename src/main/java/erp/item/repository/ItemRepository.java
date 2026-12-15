@@ -7,7 +7,10 @@ import erp.item.dto.response.ItemPage;
 import erp.item.exception.ItemError;
 import java.math.BigDecimal;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,12 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class ItemRepository {
     private static final String COLUMNS = "id, sku, name, category, unit, safety_stock, unit_price, active";
-    private static final String FILTER = """
-            FROM items WHERE (strpos(lower(sku), lower(:q)) > 0 OR strpos(lower(name), lower(:q)) > 0)
-              AND (CAST(:category AS text) IS NULL OR category = :category
-                  OR (:includeDescendants AND starts_with(category, :category || '/')))
-              AND (CAST(:active AS boolean) IS NULL OR active = :active)
-            """;
 
     private final JdbcClient jdbc;
 
@@ -34,27 +31,40 @@ public class ItemRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ItemPage list(String q, String category, boolean includeDescendants, Boolean active,
             int page, int size, List<String> skus) {
-        String filter = skus.isEmpty() ? FILTER : FILTER + " AND sku IN (:skus)";
-        long count = applyFilters("SELECT count(*) " + filter, q, category, includeDescendants, active, skus)
-                .query(Long.class)
-                .single();
-        String sql = "SELECT " + COLUMNS + " " + filter + " ORDER BY sku LIMIT :size OFFSET :offset";
-        List<Item> items = applyFilters(sql, q, category, includeDescendants, active, skus)
+        List<String> conditions = new ArrayList<>();
+        Map<String, Object> parameters = new HashMap<>();
+        if (!q.isEmpty()) {
+            conditions.add("(lower(sku) LIKE lower(:q) ESCAPE '!' OR lower(name) LIKE lower(:q) ESCAPE '!')");
+            // 검색어의 %, _, !도 사용자가 입력한 문자 그대로 비교한다.
+            parameters.put("q", "%" + q.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
+        }
+        if (category != null) {
+            conditions.add(includeDescendants
+                    ? "(category = :category OR starts_with(category, :category || '/'))" : "category = :category");
+            parameters.put("category", category);
+        }
+        if (active != null) {
+            conditions.add("active = :active");
+            parameters.put("active", active);
+        }
+        if (!skus.isEmpty()) {
+            conditions.add("sku IN (:skus)");
+            parameters.put("skus", skus);
+        }
+
+        String filter = " FROM items" + (conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions));
+        String sql = "SELECT " + COLUMNS + filter + " ORDER BY sku LIMIT :size OFFSET :offset";
+        List<Item> items = jdbc.sql(sql)
+                .params(parameters)
                 .param("size", size)
                 .param("offset", (long) page * size)
                 .query(Item.class)
                 .list();
+        // 첫 페이지가 전부이거나 요청한 고유 품번 수가 한 페이지 이내면 전체 건수를 이미 안다.
+        boolean allReturned = page == 0 && (items.size() < size || (!skus.isEmpty() && skus.size() <= size));
+        long count = allReturned ? items.size()
+                : jdbc.sql("SELECT count(*)" + filter).params(parameters).query(Long.class).single();
         return new ItemPage(items, page, size, count, Math.ceilDiv(count, size));
-    }
-
-    private JdbcClient.StatementSpec applyFilters(String sql, String q, String category, boolean includeDescendants,
-            Boolean active, List<String> skus) {
-        var statement = jdbc.sql(sql)
-                .param("q", q)
-                .param("category", category, Types.VARCHAR)
-                .param("includeDescendants", includeDescendants)
-                .param("active", active, Types.BOOLEAN);
-        return skus.isEmpty() ? statement : statement.param("skus", skus);
     }
 
     public Item get(String sku) {
