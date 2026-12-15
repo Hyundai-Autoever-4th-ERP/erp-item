@@ -1,5 +1,6 @@
 package erp.item.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -18,5 +19,7 @@ public final class CatalogData {
 
     public record Conversion(String fromUnit, String toUnit, BigDecimal quantity, BigDecimal convertedQuantity) {}
 
-    public record PriceChange(long id, BigDecimal oldPrice, BigDecimal newPrice, OffsetDateTime changedAt) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PriceChange(long id, BigDecimal oldPrice, BigDecimal newPrice, OffsetDateTime changedAt,
+                              String changedBy, String reason) {}
 }

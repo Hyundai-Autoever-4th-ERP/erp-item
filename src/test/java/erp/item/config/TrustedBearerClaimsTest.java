@@ -21,8 +21,8 @@ class TrustedBearerClaimsTest {
         var manager = new TrustedBearerClaims("127.0.0.1", "127.0.0.2").resolve(request);
         var token = new BearerTokenAuthenticationToken(TestAccessTokens.issue("employee", "ADMIN", 60));
         assertThatThrownBy(() -> manager.authenticate(token)).isInstanceOf(InvalidBearerTokenException.class);
-        assertThat(output.getAll()).contains("reason=untrusted_peer remote=192.0.2.10 lookupFailed=false")
-                .doesNotContain(token.getToken(), "sub=employee");
+        assertThat(output.getAll()).contains("reason=untrusted_peer", "lookupFailed=false")
+                .doesNotContain(token.getToken(), "employee", "192.0.2.10");
     }
 
     @Test
@@ -42,8 +42,8 @@ class TrustedBearerClaimsTest {
         var token = new BearerTokenAuthenticationToken(TestAccessTokens.issue("BR001", "BRANCH_MANAGER", -60));
 
         assertThatThrownBy(() -> manager.authenticate(token)).isInstanceOf(InvalidBearerTokenException.class);
-        assertThat(output.getAll()).contains("reason=expired remote=127.0.0.1 sub=BR001 role=BRANCH_MANAGER")
-                .doesNotContain(token.getToken());
+        assertThat(output.getAll()).contains("reason=expired")
+                .doesNotContain(token.getToken(), "BR001", "BRANCH_MANAGER", "127.0.0.1");
     }
 
     @Test
@@ -54,7 +54,7 @@ class TrustedBearerClaimsTest {
         var token = new BearerTokenAuthenticationToken(TestAccessTokens.issue("private detail", "", 60));
 
         assertThatThrownBy(() -> manager.authenticate(token)).isInstanceOf(InvalidBearerTokenException.class);
-        assertThat(output.getAll()).contains("reason=missing_role remote=127.0.0.1 sub=- role=-")
+        assertThat(output.getAll()).contains("reason=missing_role")
                 .doesNotContain(token.getToken(), "private detail");
     }
 }
