@@ -14,8 +14,11 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
@@ -209,6 +212,33 @@ class ItemApiIntegrationTest {
         String missing = ITEMS + "/missing-" + sku;
         assertError("PATCH", missing, admin, "{\"active\":false}", 404, "ITEM_NOT_FOUND");
         assertError("GET", missing, admin, null, 404, "ITEM_NOT_FOUND");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void tracesMappedRequestsAndAuthFailuresWithoutPersonalData(CapturedOutput output) throws Exception {
+        String id = "1234567890abcdef1234567890abcdef";
+        String bearer = TestAccessTokens.issue("HQ-SENSITIVE", "HQ_STAFF", 300);
+        URI endpoint = URI.create("http://127.0.0.1:" + port + ITEMS + "/" + sku + "?q=private-search");
+        HttpRequest request = HttpRequest.newBuilder(endpoint)
+                .header("X-Request-Id", id).header("Authorization", "Bearer " + bearer).build();
+        var result = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(result.statusCode()).isEqualTo(404);
+        assertThat(result.headers().firstValue("X-Request-Id")).contains(id);
+        assertThat(output.getAll()).contains("requestId=" + id + " method=GET route=/api/v1/items/{sku} status=404 durationMs=");
+        for (String header : List.of("", "private-search", id.toUpperCase(), id + "a", id + "," + id)) {
+            var invalid = HttpRequest.newBuilder(endpoint).header("Authorization", "Bearer malformed");
+            if (!header.isEmpty()) {
+                invalid.header("X-Request-Id", header);
+            }
+            var failure = client.send(invalid.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(failure.statusCode()).isEqualTo(401);
+            String generated = failure.headers().firstValue("X-Request-Id").orElseThrow();
+            assertThat(generated).matches("[0-9a-f]{32}").isNotEqualTo(id);
+            assertThat(output.getAll()).contains("reason=claim_parse requestId=" + generated,
+                    "requestId=" + generated + " method=GET route=- status=401");
+        }
+        assertThat(output.getAll()).doesNotContain("HQ-SENSITIVE", "private-search", sku, bearer, "Bearer malformed");
     }
 
     @Test
