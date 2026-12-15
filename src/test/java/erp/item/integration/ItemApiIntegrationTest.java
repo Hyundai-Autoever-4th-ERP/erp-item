@@ -1,29 +1,27 @@
 package erp.item.integration;
 
-import erp.item.repository.ItemRepository;
 import erp.item.config.TestAccessTokens;
+import erp.item.repository.ItemRepository;
+import erp.item.service.ItemService;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.HashMap;
 import java.util.List;
-import java.util.concurrent.Executors;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
 @SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ItemApiIntegrationTest {
@@ -40,7 +38,7 @@ class ItemApiIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
-    @MockitoSpyBean
+    @Autowired
     private ItemRepository repository;
 
     @AfterEach
@@ -147,6 +145,20 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void rejectsPaddedSkusAndLooksUpTheSameItemByItsExactCode() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        for (String padded : List.of(" " + sku, sku + " ", "\u2003" + sku, sku + "\t")) {
+            String body = createBody().replace("\"" + sku + "\"", mapper.writeValueAsString(padded));
+            assertError("POST", ITEMS, writer, body, 400, "INVALID_REQUEST");
+        }
+        JsonNode created = json("POST", ITEMS, writer, createBody(), 201);
+        assertThat(json("GET", ITEMS + "/" + sku, writer, null, 200)).isEqualTo(created);
+        JsonNode page = json("GET", ITEMS + "?skus=%20" + sku + "%20," + sku, writer, null, 200);
+        assertThat(page.get("totalElements").asInt()).isOne();
+        assertThat(page.at("/content/0")).isEqualTo(created);
+    }
+
+    @Test
     void limitsNameToHundredCharactersOnCreateAndUpdate() throws Exception {
         String writer = token("HQ_STAFF", 300);
         String limit = "품".repeat(100);
@@ -162,19 +174,23 @@ class ItemApiIntegrationTest {
     }
 
     @Test
-    void cachesSuccessfulDetailsUntilTheItemChanges() throws Exception {
+    void readsPriceAndStatusChangedByAnotherSlot() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        json("POST", ITEMS, writer, createBody(), 201);
+        ItemService otherSlot = new ItemService(repository);
+        assertThat(otherSlot.get(sku).active()).isTrue();
+        json("PATCH", ITEMS + "/" + sku, writer, "{\"unitPrice\":23,\"active\":false}", 200);
+        assertThat(otherSlot.get(sku).active()).isFalse();
+        assertThat(otherSlot.get(sku).unitPrice()).isEqualByComparingTo("23");
+    }
+
+    @Test
+    void readsAnItemCreatedAfterAnEarlierMiss() throws Exception {
         String writer = token("HQ_STAFF", 300);
         String detail = ITEMS + "/" + sku;
         assertError("GET", detail, writer, null, 404, "ITEM_NOT_FOUND");
         json("POST", ITEMS, writer, createBody(), 201);
-        JsonNode first = json("GET", detail, writer, null, 200);
-        assertThat(json("GET", detail, writer, null, 200)).isEqualTo(first);
-        verify(repository, times(2)).get(sku); // 미등록 조회 1회 + 등록 후 최초 조회 1회
-
-        JsonNode updated = json("PATCH", detail, writer, "{\"unitPrice\":23,\"active\":false}", 200);
-        assertThat(json("GET", detail, writer, null, 200)).isEqualTo(updated);
-        assertThat(json("GET", detail, writer, null, 200)).isEqualTo(updated);
-        verify(repository, times(3)).get(sku);
+        assertThat(json("GET", detail, writer, null, 200).get("sku").asString()).isEqualTo(sku);
     }
 
     @Test
