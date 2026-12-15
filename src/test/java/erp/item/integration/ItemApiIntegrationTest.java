@@ -7,6 +7,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 @SpringBootTest(properties = "GATEWAY_PEER=127.0.0.1", webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ItemApiIntegrationTest {
@@ -241,7 +243,7 @@ class ItemApiIntegrationTest {
         var result = client.send(request, HttpResponse.BodyHandlers.ofString());
         assertThat(result.statusCode()).isEqualTo(404);
         assertThat(result.headers().firstValue("X-Request-Id")).contains(id);
-        assertThat(output.getAll()).contains("requestId=" + id + " method=GET route=/api/v1/items/{sku} status=404 durationMs=");
+        awaitTrace(output, "requestId=" + id + " method=GET route=/api/v1/items/{sku} status=404 durationMs=");
         for (String header : List.of("", "private-search", id.toUpperCase(), id + "a", id + "," + id)) {
             var invalid = HttpRequest.newBuilder(endpoint).header("Authorization", "Bearer malformed");
             if (!header.isEmpty()) {
@@ -251,10 +253,24 @@ class ItemApiIntegrationTest {
             assertThat(failure.statusCode()).isEqualTo(401);
             String generated = failure.headers().firstValue("X-Request-Id").orElseThrow();
             assertThat(generated).matches("[0-9a-f]{32}").isNotEqualTo(id);
-            assertThat(output.getAll()).contains("reason=claim_parse requestId=" + generated,
+            awaitTrace(output, "reason=claim_parse requestId=" + generated,
                     "requestId=" + generated + " method=GET route=- status=401");
         }
-        assertThat(output.getAll()).doesNotContain("HQ-SENSITIVE", "private-search", sku, bearer, "Bearer malformed");
+        String logs = output.getAll();
+        for (String value : List.of("HQ-SENSITIVE", "private-search", sku, bearer, "Bearer malformed")) {
+            assertThat(logs.contains(value)).as("요청 로그에 민감한 값이 포함됨").isFalse();
+        }
+    }
+
+    private void awaitTrace(CapturedOutput output, String... expected) {
+        // 클라이언트가 응답을 받은 뒤에 필터의 finally 로그가 기록될 수 있다.
+        await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(20)).atMost(Duration.ofSeconds(3))
+                .untilAsserted(() -> {
+                    String logs = output.getAll();
+                    for (String entry : expected) {
+                        assertThat(logs.contains(entry)).as("요청 로그 누락 %s", entry).isTrue();
+                    }
+                });
     }
 
     @Test
