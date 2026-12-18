@@ -6,9 +6,13 @@ import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -19,7 +23,8 @@ import tools.jackson.databind.ObjectMapper;
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 class ItemSecurity {
     @Bean
-    SecurityFilterChain itemChain(HttpSecurity http, ObjectMapper mapper, TrustedBearerClaims trustedClaims) throws Exception {
+    SecurityFilterChain itemChain(HttpSecurity http, ObjectMapper mapper, TrustedBearerClaims trustedClaims,
+            @Value("${ERP_METRICS_KEY:}") String metricsKey) throws Exception {
         AuthenticationEntryPoint unauthorized = (req, res, ex) -> {
             res.setHeader("WWW-Authenticate", "Bearer");
             write(mapper, res, 401, "UNAUTHORIZED", "유효한 액세스 토큰이 필요합니다.");
@@ -28,6 +33,13 @@ class ItemSecurity {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus")
+                        .access((authentication, context) -> {
+                            String key = context.getRequest().getHeader("X-Metrics-Key");
+                            return new AuthorizationDecision(metricsKey.length() >= 32 && key != null
+                                    && MessageDigest.isEqual(metricsKey.getBytes(StandardCharsets.UTF_8),
+                                            key.getBytes(StandardCharsets.UTF_8)));
+                        })
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/swagger-ui.html",
                                 "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/items", "/api/v1/items/*",
