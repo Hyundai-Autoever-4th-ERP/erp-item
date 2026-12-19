@@ -70,6 +70,10 @@ public class ItemRepository {
             parameters.put("skus", skus);
         }
 
+        if (page == 0 && conditions.isEmpty()) {
+            return firstPage(size);
+        }
+
         String filter = " FROM items" + (conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions));
         String sql = "SELECT " + COLUMNS + filter + " ORDER BY sku LIMIT :size OFFSET :offset";
         List<Item> items = jdbc.sql(sql)
@@ -84,6 +88,23 @@ public class ItemRepository {
                 : jdbc.sql("SELECT count(*)" + filter).params(parameters).query(Long.class).single();
         return new ItemPage(items, page, size, count, Math.ceilDiv(count, size));
     }
+
+    // 첫 페이지에 행이 없으면 전체 건수도 0이다. 이후 페이지는 이 조건이 성립하지 않는다.
+    private ItemPage firstPage(int size) {
+        String sql = "SELECT " + COLUMNS
+                + ", (SELECT count(*) FROM items) AS total FROM items ORDER BY sku LIMIT :size";
+        List<CountedItem> rows = jdbc.sql(sql).param("size", size)
+                .query((rs, row) -> new CountedItem(
+                        new Item(rs.getLong("id"), rs.getString("sku"), rs.getString("name"),
+                                rs.getString("category"), rs.getString("unit"), rs.getInt("safety_stock"),
+                                rs.getBigDecimal("unit_price"), rs.getBoolean("active")),
+                        rs.getLong("total")))
+                .list();
+        long count = rows.isEmpty() ? 0 : rows.getFirst().total();
+        return new ItemPage(rows.stream().map(CountedItem::item).toList(), 0, size, count, Math.ceilDiv(count, size));
+    }
+
+    private record CountedItem(Item item, long total) {}
 
     public Item get(String sku) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM items WHERE sku = :sku")

@@ -55,6 +55,24 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    void firstPageKeepsExactTotalsAndSkuOrder() {
+        jdbc.execute("CREATE TEMP TABLE items (LIKE public.items INCLUDING ALL) ON COMMIT DROP");
+        assertThat(repository.list("", null, false, null, 0, 1, java.util.List.of()).totalElements()).isZero();
+        jdbc.execute("INSERT INTO items(sku,name,category,unit,safety_stock,unit_price,active) "
+                + "VALUES ('B','B','QA','EA',0,1,true), ('A','A','QA','EA',0,1,false)");
+        long total = jdbc.queryForObject("SELECT count(*) FROM items", Long.class);
+        var first = repository.list("", null, false, null, 0, 1, java.util.List.of());
+        assertThat(first.totalElements()).isEqualTo(total);
+        assertThat(first.totalPages()).isEqualTo(total);
+        assertThat(first.content().stream().map(item -> item.sku()).toList())
+                .isEqualTo(jdbc.queryForList("SELECT sku FROM items ORDER BY sku LIMIT 1", String.class));
+        var beyond = repository.list("", null, false, null, Math.toIntExact(total + 1), 1, java.util.List.of());
+        assertThat(beyond.content()).isEmpty();
+        assertThat(beyond.totalElements()).isEqualTo(total);
+    }
+
+    @Test
     void createSearchChangePriceAndDeactivate() throws Exception {
         String writer = token("HQ_STAFF", 300);
         String reader = token("BRANCH_STAFF", 300);
