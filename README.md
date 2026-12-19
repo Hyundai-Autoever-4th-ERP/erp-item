@@ -57,3 +57,7 @@ SERVER_ADDRESS=127.0.0.1 GATEWAY_PEER=127.0.0.1 ./gradlew bootRun
 ```
 
 개발 서버에서 401이 발생하면 요청 시각의 Item 로그에서 `reason`을 확인한다. `untrusted_peer`는 호출자 주소를, `expired`는 액세스 토큰 만료를 뜻한다. [인증 오류 확인 방법](https://github.com/Hyundai-Autoever-4th-ERP/infra/wiki/item-auth-token)
+
+## 내부 지표 수집
+
+기본 설정에서 Prometheus 수집 경로는 비활성 상태다. 전용 환경에서만 Actuator 노출 목록에 prometheus를 추가하고 32자 이상의 무작위 값으로 `ERP_METRICS_KEY`를 설정한다. 수집기는 `GET /actuator/prometheus`를 호출할 때 `X-Metrics-Key` 헤더에 같은 값을 보낸다. 외부 Gateway에 이 경로를 연결하지 않는다.
