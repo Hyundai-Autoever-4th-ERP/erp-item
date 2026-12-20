@@ -42,10 +42,11 @@ final class RequestTraceFilter extends OncePerRequestFilter {
                 completed = true;
             } finally {
                 // 실제 경로와 쿼리에는 품번과 검색어가 들어가므로 매핑 패턴만 남긴다.
+                long end = System.nanoTime();
                 Object route = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
-                log.info("requestId={} method={} route={} status={} durationMs={}", id, request.getMethod(),
+                log.info("requestId={} method={} route={} status={} durationMs={}{}", id, request.getMethod(),
                         route == null ? "-" : route, completed ? response.getStatus() : 500,
-                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+                        TimeUnit.NANOSECONDS.toMillis(end - start), ItemListTiming.phases(request, start, end));
             }
         }
     }

@@ -1,5 +1,6 @@
 package erp.item.service;
 
+import erp.item.config.ItemListTiming;
 import erp.item.domain.Item;
 import erp.item.dto.request.CreateItemRequest;
 import erp.item.dto.request.UpdateItemRequest;
@@ -29,7 +30,13 @@ public class ItemService {
             throw ItemError.invalid();
         }
         Boolean activeFilter = active == null ? null : Boolean.valueOf(active);
-        return itemRepository.list(q, category, includeDescendants, activeFilter, page, size, parseSkus(skus));
+        List<String> codes = parseSkus(skus);
+        long start = System.nanoTime();
+        try {
+            return itemRepository.list(q, category, includeDescendants, activeFilter, page, size, codes);
+        } finally {
+            ItemListTiming.recordLookup(start);
+        }
     }
 
     private List<String> parseSkus(String skus) {
