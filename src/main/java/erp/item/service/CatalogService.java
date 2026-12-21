@@ -45,11 +45,7 @@ public class CatalogService {
     }
 
     public CategoryNode saveCategory(String path) {
-        for (String segment : path.split("/", -1)) {
-            if (segment.isBlank() || !segment.equals(segment.strip())) {
-                throw ItemError.invalid();
-            }
-        }
+        CategoryPath.validate(path);
         catalogRepository.saveCategory(path);
         int index = path.lastIndexOf('/');
         return new CategoryNode(path, index < 0 ? null : path.substring(0, index), path.substring(index + 1));
@@ -92,7 +88,7 @@ public class CatalogService {
     public UnitFactor saveFactor(String sku, CatalogRequests.UnitFactor input) {
         ItemUnit item = catalogRepository.findItem(sku, true);
         String unit = input.unit().strip();
-        if (unit.equals(item.unit())) {
+        if (unit.equals(item.unit().strip())) {
             throw ItemError.invalid();
         }
         catalogRepository.saveFactor(item.id(), unit, input.baseQuantity());
@@ -102,10 +98,14 @@ public class CatalogService {
     public Conversion convert(String sku, String from, String to, BigDecimal quantity) {
         ItemUnit item = catalogRepository.findItem(sku, false);
         List<UnitFactor> factors = catalogRepository.unitFactors(item.id());
-        BigDecimal fromFactor = factor(item.unit(), from, factors);
-        BigDecimal toFactor = factor(item.unit(), to, factors);
+        // 기존 부품에는 기준 단위 앞뒤에 공백이 남아 있을 수 있다.
+        String baseUnit = item.unit().strip();
+        String fromUnit = from.strip();
+        String toUnit = to.strip();
+        BigDecimal fromFactor = factor(baseUnit, fromUnit, factors);
+        BigDecimal toFactor = factor(baseUnit, toUnit, factors);
         BigDecimal result = quantity.multiply(fromFactor).divide(toFactor, 8, RoundingMode.HALF_UP);
-        return new Conversion(from, to, quantity, result);
+        return new Conversion(fromUnit, toUnit, quantity, result);
     }
 
     private BigDecimal factor(String baseUnit, String unit, List<UnitFactor> factors) {

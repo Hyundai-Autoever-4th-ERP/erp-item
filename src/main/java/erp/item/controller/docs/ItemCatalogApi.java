@@ -41,7 +41,8 @@ public interface ItemCatalogApi {
     ApiResult<List<CategoryNode>> categories();
 
     @PutMapping("/catalog/categories")
-    @Operation(summary = "분류 경로 등록", description = "예: 엔진/오일/합성유. 상위 분류도 함께 표시됩니다.")
+    @Operation(summary = "분류 경로 등록",
+            description = "엔진/오일/합성유처럼 입력하면 상위 분류도 표시됩니다. 빈 구간과 각 구간의 앞뒤 공백은 허용하지 않습니다.")
     ApiResult<CategoryNode> saveCategory(@Valid @RequestBody CatalogRequests.Category input);
 
     @GetMapping("/catalog/manufacturers")
@@ -72,11 +73,12 @@ public interface ItemCatalogApi {
     ApiResult<Detail> replaceAssociations(@PathVariable String sku, @Valid @RequestBody CatalogRequests.Associations input);
 
     @PutMapping("/{sku}/unit-conversions")
-    @Operation(summary = "부품별 단위 등록·수정", description = "추가 단위 1에 해당하는 기준 단위 수량을 입력합니다.")
+    @Operation(summary = "부품별 단위 등록·수정",
+            description = "추가 단위 1에 해당하는 기준 단위 수량을 입력합니다. 앞뒤 공백을 제거한 단위가 기준 단위와 같으면 등록할 수 없습니다.")
     ApiResult<UnitFactor> saveFactor(@PathVariable String sku, @Valid @RequestBody CatalogRequests.UnitFactor input);
 
     @GetMapping("/{sku}/unit-conversions")
-    @Operation(summary = "수량 단위 변환", description = "SKU에 등록된 단위 사이에서 환산하며 소수점 8자리로 반올림합니다.")
+    @Operation(summary = "수량 단위 변환", description = "두 단위의 앞뒤 공백을 제거한 뒤 환산하며 소수점 8자리로 반올림합니다.")
     ApiResult<Conversion> convert(@PathVariable String sku, @NotBlank @RequestParam String from,
             @NotBlank @RequestParam String to, @PositiveOrZero @Digits(integer = 16, fraction = 8) @RequestParam BigDecimal quantity);
 

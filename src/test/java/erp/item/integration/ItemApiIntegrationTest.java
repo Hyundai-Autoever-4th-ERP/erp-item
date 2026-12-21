@@ -178,9 +178,31 @@ class ItemApiIntegrationTest {
     }
 
     @Test
-    void rejectsCommaInExplicitSku() throws Exception {
-        assertError("POST", ITEMS, token("HQ_STAFF", 300), createBody().replace(sku, sku + ",A"),
-                400, "INVALID_REQUEST");
+    void rejectsSkusThatCannotBeUsedInListOrDetailRequestsBeforeSaving() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        for (String invalid : List.of("", ".", "..", "FLT,001", "FLT/001", "FLT\\001", "FLT;001",
+                "FLT%001", "FLT\n001", "FLT\t001", "FLT\0A")) {
+            String body = mapper.writeValueAsString(Map.of("sku", invalid, "name", sku, "category", "QA",
+                    "unit", "EA", "safetyStock", 0, "unitPrice", 10));
+            assertError("POST", ITEMS, writer, body, 400, "INVALID_REQUEST");
+        }
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM items WHERE name = ?", Long.class, sku)).isZero();
+    }
+
+    @Test
+    void readsAndUpdatesAnEncodedSkuThroughTheReturnedLocation() throws Exception {
+        String writer = token("HQ_STAFF", 300);
+        String code = sku + "-오일 1.5+L_#3?";
+        try {
+            var created = call("POST", ITEMS, writer, createBody().replace(sku, code));
+            assertThat(created.statusCode()).isEqualTo(201);
+            String location = created.headers().firstValue("Location").orElseThrow();
+            assertThat(json("GET", location, writer, null, 200).get("sku").asString()).isEqualTo(code);
+            json("PATCH", location, writer, "{\"unitPrice\":20}", 200);
+            assertThat(json("GET", location, writer, null, 200).get("unitPrice").asInt()).isEqualTo(20);
+        } finally {
+            jdbc.update("DELETE FROM items WHERE sku = ?", code);
+        }
     }
 
     @Test
@@ -342,6 +364,51 @@ class ItemApiIntegrationTest {
     }
 
     @Test
+    void validatesTheSameCategoryPathForCatalogAndItemWrites() throws Exception {
+        String writer = token("HQ_MANAGER", 300);
+        String detail = ITEMS + "/" + sku;
+        List<String> invalid = List.of("Filter//oil", "Filter/", "/oil", "Filter/ /oil",
+                "Filter/ oil", "Filter /oil", "Filter/oil ", "x".repeat(501));
+        for (String path : invalid) {
+            assertError("PUT", ITEMS + "/catalog/categories", writer, mapper.writeValueAsString(Map.of("path", path)),
+                    400, "INVALID_REQUEST");
+            assertError("POST", ITEMS, writer, createBody().replace("\"QA\"", mapper.writeValueAsString(path)),
+                    400, "INVALID_REQUEST");
+        }
+        json("POST", ITEMS, writer, createBody(), 201);
+        for (String path : invalid) {
+            String body = mapper.writeValueAsString(Map.of("category", path, "unitPrice", 99));
+            assertError("PATCH", detail, writer, body, 400, "INVALID_REQUEST");
+        }
+        JsonNode unchanged = json("GET", detail, writer, null, 200);
+        assertThat(unchanged.get("category").asString()).isEqualTo("QA");
+        assertThat(unchanged.get("unitPrice").asInt()).isEqualTo(10);
+        String limit = "Filter/" + "x".repeat(493);
+        String body = mapper.writeValueAsString(Map.of("category", limit));
+        assertThat(json("PATCH", detail, writer, body, 200).get("category").asString()).isEqualTo(limit);
+    }
+
+    @Test
+    void keepsLegacyCategoriesReadableAndAllowsOtherFieldsToChange() throws Exception {
+        String writer = token("HQ_MANAGER", 300);
+        String detail = ITEMS + "/" + sku;
+        String legacy = sku + "//oil";
+        json("POST", ITEMS, writer, createBody(), 201);
+        jdbc.update("UPDATE items SET category = ? WHERE sku = ?", legacy, sku);
+        JsonNode tree = json("GET", ITEMS + "/catalog/categories", writer, null, 200);
+        var parents = new HashMap<String, JsonNode>();
+        for (JsonNode node : tree) {
+            parents.put(node.get("path").asString(), node.get("parentPath"));
+        }
+        assertThat(parents.get(legacy).isNull()).isTrue();
+        JsonNode updated = json("PATCH", detail, writer, "{\"unitPrice\":15}", 200);
+        assertThat(updated.get("category").asString()).isEqualTo(legacy);
+        assertThat(updated.get("unitPrice").asInt()).isEqualTo(15);
+        JsonNode corrected = json("PATCH", detail, writer, "{\"category\":\"Filter/oil\"}", 200);
+        assertThat(corrected.get("category").asString()).isEqualTo("Filter/oil");
+    }
+
+    @Test
     void documentsPriceHistoryPagingAndResponses() throws Exception {
         JsonNode spec = mapper.readTree(call("GET", "/v3/api-docs", null, null).body());
         JsonNode operation = spec.get("paths").get(ITEMS + "/{sku}/price-history").get("get");
@@ -499,6 +566,36 @@ class ItemApiIntegrationTest {
         assertError("PUT", path, writer, "{\"unit\":\"BOX\",\"baseQuantity\":0}", 400, "INVALID_REQUEST");
         assertError("GET", path + "?from=EA&to=EA&quantity=-1", writer, null, 400, "INVALID_REQUEST");
         assertError("GET", path + "?from=EA&to=EA", writer, null, 400, "INVALID_REQUEST");
+    }
+
+    @Test
+    void stripsBothEndsOfUnitsBeforeSavingAndConverting() throws Exception {
+        String writer = token("HQ_MANAGER", 300);
+        String detail = ITEMS + "/" + sku;
+        String path = detail + "/unit-conversions";
+        String body = createBody().replace("\"EA\"", "\" EA \"");
+        JsonNode item = json("POST", ITEMS, writer, body, 201);
+        assertThat(item.get("unit").asString()).isEqualTo("EA");
+        assertThat(json("GET", detail, writer, null, 200).get("unit").asString()).isEqualTo("EA");
+        assertError("PUT", path, writer, "{\"unit\":\" EA \",\"baseQuantity\":20}", 400, "INVALID_REQUEST");
+        JsonNode factor = json("PUT", path, writer, "{\"unit\":\" BOX \",\"baseQuantity\":10}", 200);
+        assertThat(factor.get("unit").asString()).isEqualTo("BOX");
+        JsonNode result = json("GET", path + "?from=%20BOX%20&to=%20EA%20&quantity=2", writer, null, 200);
+        assertThat(result.get("fromUnit").asString()).isEqualTo("BOX");
+        assertThat(result.get("toUnit").asString()).isEqualTo("EA");
+        assertThat(result.get("convertedQuantity").asInt()).isEqualTo(20);
+    }
+
+    @Test
+    void legacyPaddedBaseUnitCannotBecomeAnAdditionalUnit() throws Exception {
+        String writer = token("HQ_MANAGER", 300);
+        String path = ITEMS + "/" + sku + "/unit-conversions";
+        json("POST", ITEMS, writer, createBody(), 201);
+        jdbc.update("UPDATE items SET unit = ' EA ' WHERE sku = ?", sku);
+        assertError("PUT", path, writer, "{\"unit\":\"EA\",\"baseQuantity\":20}", 400, "INVALID_REQUEST");
+        JsonNode result = json("GET", path + "?from=EA&to=%20EA%20&quantity=1", writer, null, 200);
+        assertThat(result.get("convertedQuantity").asInt()).isOne();
+        assertThat(repository.get(sku).unit()).isEqualTo(" EA ");
     }
 
     @Test
