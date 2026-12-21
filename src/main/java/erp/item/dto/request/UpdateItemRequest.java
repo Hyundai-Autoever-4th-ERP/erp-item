@@ -17,6 +17,8 @@ public class UpdateItemRequest {
 
     @JsonSetter(nulls = Nulls.FAIL)
     @Pattern(regexp = "(?s).*\\S.*")
+    @Schema(description = "슬래시로 구분한 분류 경로. 빈 구간과 각 구간의 앞뒤 공백은 허용하지 않습니다.")
+    @Size(max = 500)
     public String category;
 
     @JsonSetter(nulls = Nulls.FAIL)
