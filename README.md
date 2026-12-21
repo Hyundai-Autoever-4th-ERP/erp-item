@@ -45,7 +45,8 @@ Authorization: Bearer <직원 액세스 토큰>
 ## 부품 관리와 단가 변경 규칙
 
 - **등록**할 때 이름(`name`), 분류(`category`), 기준 단위(`unit`), 안전재고(`safetyStock`), 단가(`unitPrice`)를 입력합니다. 안전재고는 0 이상의 정수이며 단가는 0 이상입니다.
-- **품번**을 생략하면 자동 발급합니다. 직접 입력하면 빈 값, 앞뒤 공백, 일괄 조회의 구분자인 쉼표는 허용하지 않습니다. 등록 후에는 품번과 기준 단위를 변경할 수 없습니다.
+- **품번**을 생략하면 자동 발급합니다. 직접 입력할 때는 [품번 규칙](docs/item-changes.md)에 따라 앞뒤 공백, 쉼표, 슬래시 등을 제외합니다. 등록 후에는 품번과 기준 단위를 변경할 수 없습니다.
+- **분류**는 `엔진/오일`처럼 500자 이내로 입력합니다. 부품 등록·수정과 분류 등록 모두 빈 구간이나 각 구간의 양끝 공백을 허용하지 않습니다.
 - **사용 중단**은 `active=false`로 처리합니다. 기존 주문에서 품번으로 상세 정보를 계속 확인할 수 있습니다. 다른 배포 슬롯에서 변경한 단가와 상태도 바로 반영하도록 상세 조회마다 DB를 읽습니다.
 
 ### 단가를 변경하고 이력 확인하기
@@ -97,6 +98,8 @@ Authorization: Bearer <직원 액세스 토큰>
 | 차종 | `GET /api/items/catalog/vehicle-models` | `POST /api/items/catalog/vehicle-models` |
 | 제조사와 호환 차종 연결 | `GET /api/items/{sku}/catalog-details` | `PUT /api/items/{sku}/catalog-details` |
 | 단위 환산 | `GET /api/items/{sku}/unit-conversions` | `PUT /api/items/{sku}/unit-conversions` |
+
+기준 단위와 추가 단위는 앞뒤 공백을 제거해 저장합니다. `" EA "`와 `"EA"`는 같은 단위이므로 둘 사이에 환산 계수를 등록할 수 없습니다.
 
 단위 환산에는 `from`, `to`, `quantity`가 필요합니다. 예를 들어 기준 단위가 `EA`인 품번에 `PUT`으로 `{"unit":"BOX","baseQuantity":10}`을 등록하면 `GET /api/items/{sku}/unit-conversions?from=BOX&to=EA&quantity=2`로 2박스가 20개인지 확인할 수 있습니다.
 

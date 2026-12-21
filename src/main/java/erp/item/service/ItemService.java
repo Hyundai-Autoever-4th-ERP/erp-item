@@ -58,6 +58,7 @@ public class ItemService {
         if (input.sku() != null && !input.sku().equals(input.sku().strip())) {
             throw ItemError.invalid();
         }
+        CategoryPath.validate(input.category());
         return itemRepository.create(input);
     }
 
@@ -67,6 +68,9 @@ public class ItemService {
         }
         if (input.priceChangeReason != null && (input.unitPrice == null || input.priceChangeReason.isBlank())) {
             throw ItemError.invalid();
+        }
+        if (input.category != null) {
+            CategoryPath.validate(input.category);
         }
         return itemRepository.update(sku, input, employeeNumber);
     }
