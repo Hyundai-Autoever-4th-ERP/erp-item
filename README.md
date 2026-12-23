@@ -6,7 +6,17 @@
 
 [ERP 화면](https://erp-frontend-pi-gray.vercel.app) · [통합 Swagger](https://cog-erp.duckdns.org/swagger-ui/index.html) · [부품 API 명세](https://cog-erp.duckdns.org/docs/item) · [인프라 위키](https://github.com/Hyundai-Autoever-4th-ERP/infra/wiki)
 
-[API 사용 방법](#api-사용-방법) · [성능 비교](#검색-성능과-검증-결과) · [로컬 실행](#로컬-개발-환경) · [장애 확인](#모니터링과-장애-대응)
+[작업별 파일 위치](#작업별-파일-위치) · [API 사용 방법](#api-사용-방법) · [성능 비교](#검색-성능과-검증-결과) · [로컬 실행](#로컬-개발-환경) · [장애 확인](#모니터링과-장애-대응)
+
+## 작업별 파일 위치
+
+| 작업 | 구현 | 검증 |
+| --- | --- | --- |
+| 부품 조회·등록·수정 | [입력값 검증](src/main/java/erp/item/service/ItemService.java) · [검색과 저장](src/main/java/erp/item/repository/ItemRepository.java) | [품번 발급과 조회 조건](src/test/java/erp/item/integration/ItemApiIntegrationTest.java) |
+| 기준정보 관리 | [분류·제조사·호환 차종·단위 환산](src/main/java/erp/item/service/CatalogService.java) | [분류 경로와 단위 환산](src/test/java/erp/item/integration/ItemCatalogIntegrationTest.java) |
+| 단가 변경과 이력 조회 | [이력 저장](src/main/java/erp/item/repository/ItemRepository.java) · [이력 조회](src/main/java/erp/item/repository/CatalogRepository.java) | [동시 변경과 역할별 조회 범위](src/test/java/erp/item/integration/ItemPriceHistoryTest.java) |
+| API 접근과 요청 추적 | [권한 설정](src/main/java/erp/item/config/ItemSecurity.java) · [요청 로그](src/main/java/erp/item/config/RequestTraceFilter.java) · [Swagger 명세](src/main/java/erp/item/controller/docs/) | [접근 권한·로그·API 명세](src/test/java/erp/item/integration/ItemAccessTest.java) |
+| 검색 성능 비교 | [검색 인덱스](db/search-indexes.sql) · [실행 스크립트](benchmark/run.sh) | [10만 건 검색 실험](src/test/java/erp/item/integration/ItemSearchBenchmarkTest.java) |
 
 ## 주요 기능과 권한
 
