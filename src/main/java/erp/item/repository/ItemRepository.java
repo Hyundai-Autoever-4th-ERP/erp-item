@@ -86,7 +86,7 @@ public class ItemRepository {
         boolean allReturned = page == 0 && (items.size() < size || (!skus.isEmpty() && skus.size() <= size));
         long count = allReturned ? items.size()
                 : jdbc.sql("SELECT count(*)" + filter).params(parameters).query(Long.class).single();
-        return new ItemPage(items, page, size, count, Math.ceilDiv(count, size));
+        return ItemPage.of(items, page, size, count);
     }
 
     // 첫 페이지에 행이 없으면 전체 건수도 0이다. 이후 페이지는 이 조건이 성립하지 않는다.
@@ -101,7 +101,7 @@ public class ItemRepository {
                         rs.getLong("total")))
                 .list();
         long count = rows.isEmpty() ? 0 : rows.getFirst().total();
-        return new ItemPage(rows.stream().map(CountedItem::item).toList(), 0, size, count, Math.ceilDiv(count, size));
+        return ItemPage.of(rows.stream().map(CountedItem::item).toList(), 0, size, count);
     }
 
     private record CountedItem(Item item, long total) {}

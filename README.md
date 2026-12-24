@@ -98,6 +98,16 @@ Authorization: Bearer <직원 액세스 토큰>
 
 `page`는 0부터 시작합니다. `size`는 1~100이며 기본값은 일반 목록 20개, `skus` 지정 시 100개입니다.
 
+#### 주문 내역에 여러 부품을 표시할 때
+
+주문에 같은 품번이 여러 번 등장해도 `skus`로 한 번에 조회할 수 있습니다. 예를 들어 아래 요청에서 두 품번이 모두 등록돼 있다면 `data.content`에는 `1L`와 `4L` 부품이 한 번씩, 품번 오름차순으로 들어갑니다.
+
+```http
+GET /api/items?skus=ENG-OIL-5W30-4L,ENG-OIL-5W30-1L,ENG-OIL-5W30-4L
+```
+
+주문 행과 응답은 **품번(`sku`)으로 연결**합니다. 미등록 품번은 결과에서 빠지고, 사용을 중단한 부품은 `active`를 생략해야 활성 부품과 함께 조회할 수 있습니다. [일괄 조회·정렬·페이지 처리 예시](src/test/java/erp/item/integration/ItemApiIntegrationTest.java)
+
 <details>
 <summary>분류·제조사·호환 차종·단위 환산 API</summary>
 
